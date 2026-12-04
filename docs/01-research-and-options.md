@@ -1,0 +1,179 @@
+# Vitrail: research, options and stack proposal
+
+Status: waiting for the owner to choose an approach. No app code has been written yet.
+
+## 1. How the Windows 11 taskbar can be restyled
+
+Since 22H2 the Windows 11 taskbar is a Windows.UI.Xaml (UWP XAML, hosted in a XAML island) tree that
+runs inside `explorer.exe`. Its main elements, as documented by the community styling guide, are:
+
+- `Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid > Rectangle#BackgroundFill` (background)
+- `Rectangle#BackgroundStroke` (top border line)
+- `Taskbar.TaskListButtonPanel`, `Taskbar.TaskListButton` (app buttons)
+- `Taskbar.ExperienceToggleButton#LaunchListButton` (Start), `SearchUx.SearchUI.SearchButtonRootGrid`
+- `SystemTray.SystemTrayFrame`, `SystemTray.NotifyIconView`, `SystemTray.ChevronIconView`, `SystemTray.OmniButton` (tray, clock, quick settings)
+
+The Start menu lives in `StartMenuExperienceHost.exe`, and the Quick Settings / notification flyouts in
+`ShellExperienceHost.exe` / `ShellHost.exe`. They are also XAML.
+
+### TranslucentTB (GPL-3.0)
+
+- Licence: GNU GPL v3 (LICENSE.md in the repo).
+- On Windows 11 it uses **XAML Diagnostics**: the main app asks Windows to load a "TAP" DLL
+  (`ExplorerTAP`) into explorer.exe through `InitializeXamlDiagnosticsEx`. Its error message "Failed to
+  initialize XAML Diagnostics" confirms this API. Inside explorer, `visualtreewatcher.cpp` calls
+  `IVisualTreeService3::AdviseVisualTreeChange`, waits for `Taskbar.TaskbarFrame` and the
+  `BackgroundFill` / `BackgroundStroke` rectangles, and replaces their brushes (including its own
+  `XamlBlurBrush` for adjustable blur).
+- `ExplorerHooks` is a separate Detours-style DLL that hooks `SetWindowCompositionAttribute`. It is for
+  the old Windows 10 style taskbar, and its changelog says it is avoided on the modern XAML taskbar.
+- It needs no admin rights.
+
+### Windhawk "Windows 11 Taskbar Styler" (GPL-3.0)
+
+- The Windhawk app is GPL-3.0. The styler mod's source says it is published under GPL v3. (Mods with no
+  stated licence in that repo default to MIT; this one states GPL.)
+- It uses the same XAML Diagnostics technique. Its readme says its VisualTreeWatcher is based on
+  TranslucentTB's ExplorerTAP code.
+- It is a generic engine: selectors such as `Taskbar.TaskListButton > Rectangle#BackgroundStroke` plus
+  setters such as `CornerRadius=8` or `Fill:=<WindhawkBlur BlurAmount="10" TintColor="#80FF00FF"/>`.
+  The Start Menu Styler mod does the same inside StartMenuExperienceHost.
+- Windhawk injects through its own engine. Many *other* taskbar mods also hook internal functions of
+  `taskbar.dll` found through Microsoft debug symbols. Those symbol-based hooks are what broke with the
+  November 2026 update (KB5132061, build 26300.9974). The styler itself was only reported as loading
+  more slowly.
+- The styling guide repo has no licence file.
+
+### Licence conclusion
+
+Both projects are GPL-3.0. Copying their code would make Vitrail a GPL-3.0 work. For personal use that
+has no practical cost (the GPL only applies obligations when you distribute), but it must stay GPL if
+you ever share it.
+
+**Plan: write Vitrail's code from scratch** against Microsoft's documented APIs
+(`InitializeXamlDiagnosticsEx`, `IXamlDiagnostics`, `IVisualTreeService3`, `IObjectWithSite`),
+using the element names above as facts. No GPL code is copied, so the licence stays your choice.
+
+## 2. Options
+
+### Option A: Injection (restyle the real taskbar in place)
+
+Vitrail asks Windows to load a small native DLL into explorer.exe via XAML Diagnostics. The DLL
+changes XAML properties: transparent background, per-group rounded "pills" with blur, tint, rim light
+and corner radius, and margins for a floating look.
+
+Pros
+- The real taskbar keeps everything: pinned apps, jump lists, drag and drop, tray icons, badges,
+  progress bars, notifications, accessibility.
+- It is the only way to reach goal 5 (Start menu and flyouts), which are XAML in other shell processes.
+- No admin rights. Adds a few MB to explorer.exe (estimate 2 to 6 MB, to be measured).
+
+Risks
+- A bug in the DLL can crash explorer.exe. Windows restarts it in a few seconds, but the taskbar and
+  desktop flash. Mitigations: defensive code, a crash counter that switches to safe mode after two
+  explorer crashes in 5 minutes, and a kill switch hotkey.
+- It conflicts with other XAML Diagnostics users (TranslucentTB, Windhawk styler, ExplorerBlurMica).
+  Run only one at a time.
+- Some antivirus or game anti-cheat tools may flag code loaded into explorer.
+- "Floating" is visual only. The taskbar window still reserves its strip of screen; the pills are drawn
+  inside it with gaps.
+
+What breaks on Windows updates
+- Renamed or restructured XAML elements (it has happened with tray and search changes). Effect: a style
+  silently stops applying. It should not crash if the code checks every lookup.
+- Microsoft could restrict XAML Diagnostics in shell processes. It has worked since 2019; there is no
+  sign of that, but it is possible.
+- Not affected: symbol and offset hooks, because Vitrail would not use any. That avoids the most
+  fragile category, the one that broke in November 2026.
+
+### Option B: Overlay (no code in explorer)
+
+Hide the real taskbar (auto-hide or hide `Shell_TrayWnd`) and draw Vitrail's own taskbar windows with
+DWM acrylic and Direct2D.
+
+Pros
+- Explorer is never touched, so Vitrail cannot crash the shell. Restoring is just showing the taskbar.
+- Survives Windows updates better.
+
+Cons
+- Everything must be rebuilt: running and pinned apps, grouping, thumbnails, jump lists (mostly
+  undocumented), drag and drop, badges, progress, Start button, clock.
+- Tray icons are effectively impossible without hooking explorer. The notification area would be lost
+  or broken.
+- Goal 5 (Start menu and flyouts) cannot be done.
+- Larger memory footprint in Vitrail's own process.
+
+### Option C (recommended): Hybrid
+
+- Injection via XAML Diagnostics **only for styling** (goals 1 and 5). No function hooks, no symbols.
+  All changes are in-memory property changes. Vitrail records originals and restores them on quit;
+  restarting explorer restores everything as a last resort.
+- The widget pills (system monitor, media, clipboard, notepad: goals 2 to 4) are **Vitrail's own
+  windows** placed over a reserved slot on the taskbar. Widget code never runs inside explorer, so a
+  widget bug can't take the shell down.
+- **Safe mode** (`vitrail.exe --safe`, or holding Shift at startup, or automatic after repeated explorer
+  crashes) skips all shell changes. Widgets still run as floating glass windows.
+- **Kill switch** global hotkey (proposed Ctrl+Alt+Shift+F12, handled in Vitrail's own process):
+  removes all styling, unloads the DLL and exits.
+- **Explorer restart:** Vitrail listens for the `TaskbarCreated` broadcast and reapplies.
+
+## 3. Stack proposal
+
+**Recommended: native C++20, Win32, Direct2D, DirectWrite, DirectComposition, C++/WinRT, WIL. Built
+with CMake and MSVC.**
+
+| | Native C++ (Win32 + Direct2D) | C# / .NET (WPF or WinUI 3) |
+|---|---|---|
+| Idle private working set, host process with widgets | about 10 to 20 MB (estimate) | WPF about 40 to 70 MB, WinUI 3 about 60 to 100 MB, before any widgets |
+| DLL inside explorer.exe | Must be native anyway | Loading the CLR into explorer adds 20 MB or more and risks version clashes, so it would still need a C++ DLL |
+| 80 MB budget | Leaves most of the budget for chart history and image previews | Runtime alone uses half or more of the budget |
+| Idle CPU | Fully event-driven, one coalesced 1 Hz timer for the monitor | GC and the UI framework add background wakeups |
+| Effort | More code for UI drawing | Faster UI building |
+| NativeAOT C# | Possible for the host (about 15 to 25 MB), but no XAML UI framework, so you write raw Win32/D2D anyway in a second language |
+
+The deciding factors are the 80 MB limit and the fact that the explorer-side DLL must be native in any
+case. One language for both halves keeps it simpler.
+
+WinRT APIs Vitrail would use from C++/WinRT: `GlobalSystemMediaTransportControlsSessionManager`
+(media and cover art), the Windows clipboard listener via `AddClipboardFormatListener`, and Core
+Audio `IAudioSessionManager2` (per-app volume). The system monitor uses PDH and
+`GetSystemTimes` / `GlobalMemoryStatusEx` / `GetIfTable2`, and D3DKMT or PDH GPU counters. The
+process list is only queried while its panel is open.
+
+## 4. Things to know before building
+
+- **Build tools are not installed on this PC.** There is no Visual Studio, Windows SDK, CMake or
+  .NET SDK. For C++ you need "Visual Studio 2022 Build Tools" (or VS Community) with the "Desktop
+  development with C++" workload and a Windows 11 SDK. The installer asks for admin once; Vitrail
+  itself won't need it.
+- **Glass on Vitrail's own widget windows:** DWM's built-in acrylic gives a fixed blur strength. Tint,
+  rim light and corner radius are adjustable, but the blur amount slider would only fully apply to the
+  taskbar and Start menu (styled in XAML), not to the widget windows, unless further testing shows a
+  composition backdrop with adjustable blur works in a normal window. I'll test this in milestone 1 and
+  report rather than fake it.
+- **Budget accounting:** I'll count memory added to explorer.exe and the other shell processes inside
+  the 80 MB limit, and report dwm.exe separately (its memory grows with any blurred surface on screen).
+- **Measurement:** a `tools/measure.ps1` script will record private working set (PSAPI
+  `PrivateWorkingSetSize`) for Vitrail's processes, and before/after deltas for explorer.exe and
+  dwm.exe, and average CPU over a 60-second idle window. Results go in `docs/measurements.md` after
+  every milestone.
+
+## 5. Proposed milestones (after the choice)
+
+0. Skeleton: tray icon, settings file, kill switch hotkey, safe mode, measurement script.
+1. Goal 1: glass pills on the taskbar (DLL, reapply after explorer restart, full restore on quit).
+2. Goal 2: system monitor pill and panel.
+3. Goal 3: media widget and volume mixer.
+4. Goal 4: clipboard history (capped image cache in RAM, older items on disk) and notepad.
+5. Goal 5: Start menu and flyout glass.
+
+## Sources
+
+- https://github.com/TranslucentTB/TranslucentTB (LICENSE.md, ExplorerTAP/visualtreewatcher.cpp)
+- https://github.com/TranslucentTB/TranslucentTB/issues/1017
+- https://github.com/ramensoftware/windhawk (LICENSE)
+- https://github.com/ramensoftware/windhawk-mods (mods/windows-11-taskbar-styler.wh.cpp)
+- https://github.com/ramensoftware/windows-11-taskbar-styling-guide
+- https://github.com/ramensoftware/windhawk-mods/issues/7264
+- https://windowsreport.com/windows-11-kb5132061-breaks-windhawk-mods-but-a-temporary-fix-is-available/
+- https://learn.microsoft.com/en-sg/answers/questions/1805240/changing-taskbar-(shell-traywnd)-color-to-transpar
