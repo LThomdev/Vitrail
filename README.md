@@ -44,7 +44,20 @@ Vitrail dies.
 
 Glass settings live in `%LOCALAPPDATA%\Vitrail\settings.ini` under `[Glass]` (tray menu → Glass
 settings…) and apply as soon as the file is saved: `Blur` (acrylic, gaussian, none), `BlurAmount`,
-`Tint`, `RimLight`, `CornerRadius`, `Inset`, `Padding`, `GroupGap`.
+`Tint`, `RimLight`, `CornerRadius`, `Inset`, `Padding`, `GroupGap`, `Magnify`, `RoundHighlights`,
+`HoverHighlight`.
+
+The app buttons get three changes of their own, also put back on quit and in safe mode:
+
+- **Magnify** (`Magnify=20`, in percent, 0 = off): the icon under the pointer grows by up to 20%, and
+  its neighbours a little, easing off over about one and a half buttons. Like the macOS Dock, but
+  smaller and without moving the buttons apart. It uses each icon's composition visual, so the
+  animation runs in the compositor and the layout doesn't change.
+- **Round highlights** (`RoundHighlights=1`): the highlight behind the active app (and Start,
+  Search, Task view) is a circle that fits inside the pill, instead of Windows' rounded square.
+- **No hover highlight** (`HoverHighlight=0`): pointing at an app no longer lights up a square behind
+  it. The magnify shows where the pointer is. The active app keeps its highlight, and pressing a button
+  still shows it.
 
 Windows' own blur is the weakest blur you can get. Windows hands Vitrail the background already
 blurred, so `Blur=gaussian` adds `BlurAmount` of extra blur on top of it, and the difference is
@@ -119,9 +132,13 @@ closes the panel.
 .\tools\test-m2.ps1
 ```
 
+```powershell
+.\tools\test-buttons.ps1
+```
+
 test-m1 uses the real taskbar and restarts Explorer up to 4 times. test-m2 moves the mouse, clicks
 the monitor pill, opens a full-screen window and restarts Explorer once, so leave the mouse alone
-while it runs. Both leave Vitrail stopped and `settings.ini` as it was.
+while it runs. test-buttons moves the mouse over the app icons and toggles the button settings. Both leave Vitrail stopped and `settings.ini` as it was.
 
 ```powershell
 .\tools\measure.ps1 -Baseline

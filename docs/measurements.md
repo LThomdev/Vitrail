@@ -56,3 +56,11 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
     212.6 MB at 318 s, with 343 to 352 modules. The 20:38 measurement crossed that point. Its baseline
     was taken before it, so the whole jump showed up as a delta. To measure Explorer, take the
     baseline at least 6 minutes after Explorer starts.
+- **Taskbar button effects (magnify, round highlights, no hover highlight), after M2:** they run in
+  the styling DLL inside Explorer. Measured on the shell process with Vitrail running, over 10 s
+  sweeps of the mouse back and forth across the app icons: 1.53% and 1.47% CPU with magnify on, 1.16%
+  with magnify off (percent of all 14 logical processors). So magnify costs about 0.35% while the
+  mouse is moving over the icons. Idle with the effects on (mouse elsewhere, 30 s): 0.033%. The
+  effects have no timers. They only react to pointer moves over the buttons and to the buttons' own
+  state changes. Their memory was not measured on its own (it is a few small objects per button).
+  Vitrail's own process is unchanged.

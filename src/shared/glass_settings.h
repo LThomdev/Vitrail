@@ -16,9 +16,13 @@ struct GlassSettings {
   int inset = 4;                  // gap between the pills and the top/bottom of the taskbar, pixels
   int padding = 4;                // space between the buttons and the pill edge, pixels
   int groupGap = 24;              // buttons further apart than this get separate pills, pixels
+  int magnify = 20;               // icons near the pointer grow by up to this many percent (0 = off)
+  bool roundHighlights = true;    // round highlight behind buttons instead of Windows' rounded square
+  bool hoverHighlight = false;    // Windows' lighter highlight while the pointer is over an app
 
   static GlassSettings Load();
-  // Writes settings.ini with comments and defaults if it does not exist yet.
+  // Writes settings.ini with comments and defaults if it does not exist yet, and adds keys that newer
+  // versions introduced to an existing [Glass] section.
   static void WriteDefaultsIfMissing();
 };
 

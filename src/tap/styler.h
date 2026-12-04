@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../shared/glass_settings.h"
+#include "button_effects.h"
 #include "winrt_includes.h"
 
 namespace vitrail::tap {
@@ -74,6 +75,7 @@ class TaskbarStyler {
 
   wux::FrameworkElement::LayoutUpdated_revoker layoutRevoker_;
   std::function<void()> layoutHandler_;
+  ButtonEffects effects_;  // magnify and highlight changes on the buttons
 };
 
 }  // namespace vitrail::tap

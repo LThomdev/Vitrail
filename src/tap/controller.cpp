@@ -85,6 +85,24 @@ void DumpElement(const wux::DependencyObject& obj, const wux::UIElement& root, i
     if (const auto control = obj.try_as<wuxc::Control>()) {
       if (control.Background()) out += L" Background=" + BrushName(control.Background());
     }
+    if (const auto border = obj.try_as<wuxc::Border>()) {
+      const auto r = border.CornerRadius();
+      if (r.TopLeft != 0 || r.BottomRight != 0) out += L" CornerRadius=" + Narrow(r.TopLeft);
+    }
+    // Visual states (on template roots): group: state, state*, ... with * marking the current one.
+    try {
+      for (const auto& group : wux::VisualStateManager::GetVisualStateGroups(fe)) {
+        out += L"\r\n";
+        out.append(static_cast<size_t>(depth) * 2 + 4, L' ');
+        out += L"states " + std::wstring(group.Name()) + L":";
+        const auto current = group.CurrentState();
+        for (const auto& state : group.States()) {
+          out += L" " + std::wstring(state.Name());
+          if (current && current == state) out += L"*";
+        }
+      }
+    } catch (...) {
+    }
   }
   out += L"\r\n";
   const int n = wuxm::VisualTreeHelper::GetChildrenCount(obj);

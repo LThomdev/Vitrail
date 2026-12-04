@@ -272,6 +272,13 @@ bool TaskbarStyler::Apply(const GlassSettings& settings) {
     Log(L"Taskbar styled (%s tray).", trayPanel_ ? L"with" : L"without");
   }
   UpdateLayout();
+  try {
+    effects_.Apply(repeater_, settings_);
+  } catch (...) {
+    // The glass stays even if the button effects can't start.
+    Log(L"Button effects could not start (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
+    effects_.Restore();
+  }
   return true;
 }
 
@@ -288,12 +295,22 @@ void TaskbarStyler::UpdateLayout() {
     pills_.pop_back();
   }
   for (size_t i = 0; i < rects.size(); ++i) PlacePill(pills_[i], rects[i]);
+  try {
+    effects_.Sync();  // buttons added, removed or resized
+  } catch (...) {
+    Log(L"Button effects failed (0x%08X); turning them off.", static_cast<unsigned>(winrt::to_hresult()));
+    effects_.Restore();
+  }
 }
 
 void TaskbarStyler::Restore() {
   if (!applied_) return;
   applied_ = false;
   layoutRevoker_.revoke();
+  try {
+    effects_.Restore();
+  } catch (...) {
+  }
   try {
     for (auto& pill : pills_) {
       if (pill.blur) ElementCompositionPreview::SetElementChildVisual(pill.blur, nullptr);
