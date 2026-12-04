@@ -49,14 +49,22 @@ settings…) and apply as soon as the file is saved: `Blur` (acrylic, gaussian, 
 
 The app buttons get three changes of their own, also put back on quit and in safe mode:
 
-- **Magnify** (`Magnify=20`, in percent, 0 = off): the icon under the pointer grows by up to 20%, and
-  its neighbours a little, easing off over about one and a half buttons. Like the macOS Dock, but
-  smaller and without moving the buttons apart. It uses each icon's composition visual, so the
-  animation runs in the compositor and the layout doesn't change.
+- **Dock magnify** (`Magnify=100`, in percent, 0–150, 0 = off): like the macOS Dock. The icon under
+  the pointer grows from the bottom up and pops out above the bar (100 = twice its size). The icons
+  next to it grow too, less with distance: about 60% as much for the next one, 14% for the one after.
+  The icons slide apart so they never overlap. The pill widens with them, and each app's highlight
+  and running dot move with its icon. Everything eases in and out and follows the pointer smoothly.
+  The taskbar's window is only as tall as the bar, so the enlarged icons are drawn in a click-through
+  overlay just above it: clicks and hovers still go to the taskbar underneath. While the overlay is
+  showing, the real icons are hidden, and the copies use the full-size icon from the shell (the
+  taskbar's own are 24 px, which would look blurry at twice the size). Start and Task view mirror their
+  animated icons live. Magnify only runs while the pointer is over the icons. It stops when the pointer
+  leaves the taskbar, even if it jumps away, and when the taskbar auto-hides. Not shown in the overlay:
+  badges on icons (unread counts). An app with no full-size icon (RemNote here) uses its 24 px one.
 - **Round highlights** (`RoundHighlights=1`): the highlight behind the active app (and Start,
   Search, Task view) is a circle that fits inside the pill, instead of Windows' rounded square.
 - **No hover highlight** (`HoverHighlight=0`): pointing at an app no longer lights up a square behind
-  it. The magnify shows where the pointer is. The active app keeps its highlight, and pressing a button
+  it. The magnified icon shows where the pointer is. The active app keeps its highlight, and pressing a button
   still shows it.
 
 Windows' own blur is the weakest blur you can get. Windows hands Vitrail the background already

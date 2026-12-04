@@ -1,4 +1,4 @@
-# Test of the taskbar button effects: magnify on hover, round highlights, no hover highlight.
+# Test of the taskbar button effects: Dock magnify on hover, round highlights, no hover highlight.
 # Moves the real mouse over the taskbar (don't touch it while this runs) and toggles settings.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\test-buttons.ps1
@@ -38,18 +38,20 @@ function Glide-To([int]$x) {
     }
     [Threading.Thread]::Sleep(400)
 }
-# Size of the icon around screen x, in pixels: the box of saturated or bright pixels near that x.
+# The icon around screen x: its height in pixels and its top edge relative to the top of the taskbar
+# (negative = it pops out above the bar). Looks at a narrow column (so neighbouring icons stay out) that
+# starts 16 px above the taskbar (below where tooltips sit), for saturated or bright pixels.
 function Measure-Icon([int]$x) {
-    $bmp = New-Object System.Drawing.Bitmap 60, 44
-    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($x - 30, $screenH - 46, 0, 0, $bmp.Size)
-    $x0 = 99; $x1 = -1; $y0 = 99; $y1 = -1
-    for ($i = 0; $i -lt 60; $i++) { for ($j = 0; $j -lt 40; $j++) {
+    $above = 16
+    $bmp = New-Object System.Drawing.Bitmap 20, (48 + $above - 4)
+    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($x - 10, $screenH - 48 - $above, 0, 0, $bmp.Size)
+    $y0 = 999; $y1 = -1
+    for ($i = 0; $i -lt $bmp.Width; $i++) { for ($j = 0; $j -lt $bmp.Height; $j++) {
         $p = $bmp.GetPixel($i, $j)
         $sat = [math]::Max([math]::Max($p.R, $p.G), $p.B) - [math]::Min([math]::Min($p.R, $p.G), $p.B)
-        if ($sat -gt 50 -or ($p.R + $p.G + $p.B) -gt 600) {
-            $x0 = [math]::Min($x0, $i); $x1 = [math]::Max($x1, $i); $y0 = [math]::Min($y0, $j); $y1 = [math]::Max($y1, $j) } } }
+        if ($sat -gt 50 -or ($p.R + $p.G + $p.B) -gt 600) { $y0 = [math]::Min($y0, $j); $y1 = [math]::Max($y1, $j) } } }
     $bmp.Dispose()
-    [math]::Max(0, [math]::Max($x1 - $x0 + 1, $y1 - $y0 + 1))
+    [pscustomobject]@{ Size = [math]::Max(0, $y1 - $y0 + 1); Top = $y0 - $above }
 }
 function Get-Dump {
     $t = Get-Date
@@ -89,7 +91,7 @@ try {
     $corners = @(Get-AppCorners (Get-Dump))
     Check 'App highlights are round' ($corners.Count -gt 0 -and -not ($corners | Where-Object { $_ -lt 19 })) "radii: $($corners -join ',')"
 
-    # Magnify: the icon under the pointer is bigger than when the pointer is elsewhere on the taskbar.
+    # Dock magnify: the icon under the pointer about doubles (Magnify=100) and pops out above the bar.
     # Pick the second app button that is not the active window (its highlight would stay, by design).
     $candidates = @()
     $pending = $null
@@ -109,8 +111,16 @@ try {
     $hiddenNow = @((Get-Dump) | Select-String '#BackgroundElement .*opacity=0%').Count
     Glide-To 1290   # free taskbar space right of the apps: nothing magnified
     $normal = Measure-Icon $bx
-    Check 'Hovered icon is magnified' ($hovered -ge $normal * 1.12) "hovered $hovered px, normal $normal px"
+    Check 'Hovered icon is magnified' ($hovered.Size -ge $normal.Size * 1.6) "hovered $($hovered.Size) px, normal $($normal.Size) px"
+    Check 'It pops out above the bar' ($hovered.Top -lt 0 -and $normal.Top -ge 0) "top edge $($hovered.Top) px (normal $($normal.Top) px) from the bar's top"
     Check 'Hover highlight is hidden' ($hiddenNow -ge 1) "$hiddenNow highlight(s) hidden while hovering"
+
+    # Leaving the taskbar without an exit event (the cursor jumps away) still collapses the icons.
+    Glide-To $bx
+    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($bx, ($screenH - 300))
+    [Threading.Thread]::Sleep(1500)
+    $hiddenIcons = @((Get-Dump) | Select-String '#Icon .*opacity=0%').Count
+    Check 'Icons collapse when the pointer jumps away' ($hiddenIcons -eq 0) "$hiddenIcons real icon(s) still hidden"
 
     # Live settings: all three off removes the effects and puts Windows' corners back.
     $t = Get-Date

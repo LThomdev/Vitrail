@@ -63,6 +63,7 @@ add_library(vitrail_tap SHARED
   src/tap/controller.cpp
   src/tap/styler.cpp
   src/tap/button_effects.cpp
+  src/tap/icon_loader.cpp
   src/tap/tap.def
   ${VITRAIL_SHARED}
 )

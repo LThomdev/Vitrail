@@ -207,6 +207,33 @@ process list is only queried while its panel is open.
   its private memory goes from about 110 MB to about 212 MB, with or without Vitrail. Measurements
   of Explorer must take their baseline after that point.
 
+## 4d. Findings for the Dock-style magnify (after milestone 2)
+
+- **How the macOS Dock does it:** the magnification falls off smoothly with the distance from the
+  pointer, close to a Gaussian (or cosine) curve over a few icons each side. Icons grow from their
+  base, and their neighbours slide apart so nothing overlaps: the shift of each icon is the integral
+  of the extra width of the icons between it and the pointer. The user setting goes from no
+  magnification up to about twice the size. Vitrail uses scale = 1 + (M − 1) · e^(−d²/2) (d in buttons)
+  and the matching erf for the shift, with exponential easing in and out.
+- **Drawing above the taskbar:** the taskbar's XAML island is only as tall as the bar, so nothing in its
+  tree can go above it (no clip to turn off). A XAML `Popup` with `ShouldConstrainToRootBounds(false)`
+  becomes its own topmost window (`Xaml_WindowedPopupClass`), rendered by Explorer's compositor in
+  step with the taskbar, and it can sit above the bar. It moves with the taskbar, including when it
+  auto-hides.
+- **Click-through:** an `HTTRANSPARENT` hit test on the popup window does not let the pointer through
+  to the taskbar. `WS_EX_TRANSPARENT | WS_EX_LAYERED` (with the layered alpha set to 255) does.
+- **Full-size icons:** the taskbar's own icon bitmaps are 24 px. The button's automation ID carries the
+  app's ID (`Appid: <AUMID>` or `{KnownFolder GUID}\path`), and `shell:AppsFolder\<AUMID>` through
+  `IShellItemImageFactory` gives a 48 px icon in 6 to 70 ms each. Vitrail loads them on the UI thread,
+  one per 40 ms tick, since the DLL may be unloaded at any time and must not leave threads behind.
+- **Start and Task view** draw their icons with an `AnimatedVisualPlayer`. A `CompositionVisualSurface`
+  of its child visual mirrors it live into the overlay, even while the real icon has opacity 0.
+- **Composition `Translation` counts in layout queries:** `TransformToVisual` includes it. The pill
+  grouping has to subtract the slide, or the gaps that open between spread-out icons split the pill.
+- **Synthetic input:** `SetCursorPos` produces no XAML pointer events in the taskbar (relative
+  `mouse_event` moves do), and a pointer that jumps away produces no exit. While magnifying, a 120 ms
+  timer compares the cursor with the bar's rectangle as a safety net.
+
 ## 5. Proposed milestones (after the choice)
 
 0. Skeleton: tray icon, settings file, kill switch hotkey, safe mode, measurement script.
@@ -226,3 +253,8 @@ process list is only queried while its panel is open.
 - https://github.com/ramensoftware/windhawk-mods/issues/7264
 - https://windowsreport.com/windows-11-kb5132061-breaks-windhawk-mods-but-a-temporary-fix-is-available/
 - https://learn.microsoft.com/en-sg/answers/questions/1805240/changing-taskbar-(shell-traywnd)-color-to-transpar
+- https://docs.rs/crate/uzor/1.0.42/source/src/macos/animations/dock.rs (Dock magnification curve)
+- https://lists.apple.com/archives/cocoa-dev/2001/Aug/msg01607.html (how the Dock magnifies)
+- https://invent.kde.org/plasma/latte-dock/-/issues/104 (parabolic zoom in Latte Dock)
+- https://support.apple.com/guide/mac-help/mchlp1119 (Dock magnification setting)
+- https://eshop.macsales.com/blog/wp-json/wp/v2/posts/39477 (Dock magnification sizes)

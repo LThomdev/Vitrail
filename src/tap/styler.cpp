@@ -185,6 +185,7 @@ void TaskbarStyler::PlacePill(Pill& pill, const wf::Rect& r) {
 
 std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
   std::vector<wf::Rect> rects;
+  lastPillIsTray_ = false;
   const float width = static_cast<float>(backgroundGrid_.ActualWidth());
   const float height = static_cast<float>(backgroundGrid_.ActualHeight());
   if (width < 1 || height < 1) return rects;
@@ -215,7 +216,12 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
     // The visible button shape is the BackgroundElement inside each item.
     auto target = FindByName(item, L"BackgroundElement", 4);
     float x0 = 0, x1 = 0;
-    if (span(target ? target : item, x0, x1)) spans.emplace_back(x0, x1);
+    if (span(target ? target : item, x0, x1)) {
+      // Where the button sits without the Dock spread, so the groups stay the same while the
+      // highlights slide apart (PlacePills widens the pill to follow them).
+      const float shift = target ? effects_.ShiftOf(item) : 0.0f;
+      spans.emplace_back(x0 - shift, x1 - shift);
+    }
   }
   std::sort(spans.begin(), spans.end());
   for (size_t i = 0; i < spans.size();) {
@@ -238,7 +244,10 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
         t1 = std::max(t1, x1);
       }
     }
-    if (t1 > t0) rects.push_back({std::max(0.0f, t0 - pad), top, std::min(width, t1 + pad) - std::max(0.0f, t0 - pad), pillHeight});
+    if (t1 > t0) {
+      rects.push_back({std::max(0.0f, t0 - pad), top, std::min(width, t1 + pad) - std::max(0.0f, t0 - pad), pillHeight});
+      lastPillIsTray_ = true;
+    }
   }
   return rects;
 }
@@ -273,6 +282,7 @@ bool TaskbarStyler::Apply(const GlassSettings& settings) {
   }
   UpdateLayout();
   try {
+    effects_.OnSpreadChanged([this] { PlacePills(); });
     effects_.Apply(repeater_, settings_);
   } catch (...) {
     // The glass stays even if the button effects can't start.
@@ -294,12 +304,34 @@ void TaskbarStyler::UpdateLayout() {
     if (host_.Children().IndexOf(pills_.back().root, index)) host_.Children().RemoveAt(index);
     pills_.pop_back();
   }
-  for (size_t i = 0; i < rects.size(); ++i) PlacePill(pills_[i], rects[i]);
+  baseRects_ = rects;
   try {
     effects_.Sync();  // buttons added, removed or resized
   } catch (...) {
     Log(L"Button effects failed (0x%08X); turning them off.", static_cast<unsigned>(winrt::to_hresult()));
     effects_.Restore();
+  }
+  PlacePills();
+}
+
+// Places each pill at its natural rectangle, except the app pill under a Dock magnify, which widens
+// to keep the spread-out icons inside it. Each pill is set once per pass: setting a value and then
+// changing it back would start another layout pass.
+void TaskbarStyler::PlacePills() {
+  if (!applied_ || pills_.size() != baseRects_.size()) return;
+  float originX = 0;
+  if (effects_.Spreading()) originX = backgroundGrid_.TransformToVisual(nullptr).TransformPoint({0, 0}).X;
+  for (size_t i = 0; i < baseRects_.size(); ++i) {
+    wf::Rect r = baseRects_[i];
+    const bool trayPill = lastPillIsTray_ && i + 1 == baseRects_.size();
+    const float anchor = effects_.AnchorX() - originX;
+    if (effects_.Spreading() && !trayPill && anchor >= r.X && anchor <= r.X + r.Width) {
+      const float left = effects_.MapX(r.X + originX) - originX;
+      const float right = effects_.MapX(r.X + r.Width + originX) - originX;
+      r.X = left;
+      r.Width = right - left;
+    }
+    PlacePill(pills_[i], r);
   }
 }
 

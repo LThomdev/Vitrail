@@ -54,8 +54,9 @@ constexpr char kDefaults[] =
     "Padding=4\r\n"
     "; Buttons further apart than this many pixels get separate pills\r\n"
     "GroupGap=24\r\n"
-    "; App icons near the pointer grow by up to this many percent, like a subtle dock. 0-50, 0 = off\r\n"
-    "Magnify=20\r\n"
+    "; App icons near the pointer grow and pop out above the bar, like the macOS Dock.\r\n"
+    "; Growth of the icon under the pointer in percent, 0-150 (100 = twice the size), 0 = off\r\n"
+    "Magnify=100\r\n"
     "; Round highlight behind the active app (a circle inside the pill): 1 = on, 0 = Windows' square\r\n"
     "RoundHighlights=1\r\n"
     "; Windows' lighter highlight when the pointer is over an app: 1 = shown, 0 = hidden\r\n"
@@ -69,8 +70,9 @@ struct LaterKey {
 };
 constexpr LaterKey kLaterKeys[] = {
     {L"Magnify",
-     "; App icons near the pointer grow by up to this many percent, like a subtle dock. 0-50, 0 = off\r\n"
-     "Magnify=20\r\n"},
+     "; App icons near the pointer grow and pop out above the bar, like the macOS Dock.\r\n"
+     "; Growth of the icon under the pointer in percent, 0-150 (100 = twice the size), 0 = off\r\n"
+     "Magnify=100\r\n"},
     {L"RoundHighlights",
      "; Round highlight behind the active app (a circle inside the pill): 1 = on, 0 = Windows' square\r\n"
      "RoundHighlights=1\r\n"},
@@ -130,7 +132,7 @@ GlassSettings GlassSettings::Load() {
   s.inset = ReadInt(L"Inset", s.inset, 0, 16);
   s.padding = ReadInt(L"Padding", s.padding, 0, 24);
   s.groupGap = ReadInt(L"GroupGap", s.groupGap, 0, 400);
-  s.magnify = ReadInt(L"Magnify", s.magnify, 0, 50);
+  s.magnify = ReadInt(L"Magnify", s.magnify, 0, 150);
   s.roundHighlights = ReadInt(L"RoundHighlights", 1, 0, 1) != 0;
   s.hoverHighlight = ReadInt(L"HoverHighlight", 0, 0, 1) != 0;
   return s;

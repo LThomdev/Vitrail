@@ -16,7 +16,7 @@ struct GlassSettings {
   int inset = 4;                  // gap between the pills and the top/bottom of the taskbar, pixels
   int padding = 4;                // space between the buttons and the pill edge, pixels
   int groupGap = 24;              // buttons further apart than this get separate pills, pixels
-  int magnify = 20;               // icons near the pointer grow by up to this many percent (0 = off)
+  int magnify = 100;              // Dock magnify: hovered icon grows by this many percent (0 = off)
   bool roundHighlights = true;    // round highlight behind buttons instead of Windows' rounded square
   bool hoverHighlight = false;    // Windows' lighter highlight while the pointer is over an app
 

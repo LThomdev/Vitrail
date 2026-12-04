@@ -51,6 +51,7 @@ class TaskbarStyler {
   Pill MakePill();
   void PlacePill(Pill& pill, const wf::Rect& rect);
   std::vector<wf::Rect> ComputePillRects() const;
+  void PlacePills();
 
   winrt::weak_ref<wux::FrameworkElement> frame_;
   wux::FrameworkElement root_{nullptr};
@@ -68,6 +69,8 @@ class TaskbarStyler {
   GlassSettings settings_;
   wuxc::Grid host_{nullptr};
   std::vector<Pill> pills_;
+  std::vector<wf::Rect> baseRects_;      // where the pills go before any Dock magnify spread
+  mutable bool lastPillIsTray_ = false;  // the last of baseRects_ is the tray's pill
   wuxm::Brush blurBrush_{nullptr};
   wuxm::Brush tintBrush_{nullptr};
   wuxm::Brush rimBrush_{nullptr};

@@ -1,4 +1,4 @@
-# Measurements
+﻿# Measurements
 
 Private working set in MB. CPU is the average over the window, as a percentage of all logical processors.
 Explorer and dwm deltas compare with a baseline taken while Vitrail was not running, so they are approximate.
@@ -14,6 +14,8 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-04 20:46 | M2 rerun: idle, glass on, monitor pill on | 60 | 1 | 20 (20) | 0.026 | -2.3 | -1.9 | explorer 0.037% (baseline 0.498%), dwm 0.075% (baseline 0.077%) | 20 | PASS |
 | 2026-12-04 20:47 | M2 rerun: monitor panel open | 30 | 1 | 32.8 (32.8) | 0.305 | -2.3 | -0.8 | explorer 0.018% (baseline 0.498%), dwm 0.433% (baseline 0.077%) | 32.8 | PASS |
 | 2026-12-04 20:47 | M2 rerun: idle after closing the panel | 30 | 1 | 32.8 (32.8) | 0.015 | -1.4 | -0.8 | explorer 0.011% (baseline 0.498%), dwm 0.045% (baseline 0.077%) | 32.8 | PASS |
+| 2026-12-04 21:45 | Dock magnify: idle, all effects on | 60 | 1 | 30 (30) | 0.031 | -0.1 | 0.2 | explorer 0.009% (baseline 0.015%), dwm 0.075% (baseline 0.029%) | 30 | PASS |
+| 2026-12-04 21:46 | Dock magnify: idle after hover sweeps | 30 | 1 | 30 (30) | 0.063 | -3.0 | 16.6 | explorer 0.018% (baseline 0.015%), dwm 0.044% (baseline 0.029%) | 30 | PASS |
 
 ## Notes
 
@@ -64,3 +66,20 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
   effects have no timers. They only react to pointer moves over the buttons and to the buttons' own
   state changes. Their memory was not measured on its own (it is a few small objects per button).
   Vitrail's own process is unchanged.
+- **Dock magnify (replaces the subtle magnify above), measured 21:45 on an Explorer 6.5 minutes old.**
+  Explorer's baseline was taken with Vitrail quit.
+  - Idle with all effects on: Vitrail 30 MB and 0.03% CPU, Explorer -0.1 MB and 0.009% CPU (baseline
+    0.015%), dwm +0.2 MB. Nothing runs while the pointer is away from the icons: the per-frame
+    updates and the 120 ms "pointer left" check only run while the icons are magnified.
+  - 10 s sweeps back and forth across the icons (percent of all 14 logical processors): Explorer
+    1.09% and 0.95% with magnify on, 0.99% with it off. dwm 1.14% and 1.28% with magnify on, 0.97%
+    off. So magnify costs about 0.2% in dwm and nothing measurable in Explorer while it animates.
+    Most of the cost of hovering is Explorer's own tooltips and window previews.
+  - Memory: the overlay holds one full-size icon per app (48 px, about 9 KB each) and a window the
+    width of the taskbar. Explorer's figure doesn't change measurably. After two sweeps with magnify on,
+    dwm was about 3 MB higher than after two with it off. That is within the drift described next.
+  - **The +16.6 MB dwm row (21:46) is not caused by Vitrail.** dwm's private memory goes up by about
+    1 MB for each 10 s sweep across the taskbar, and doesn't come back. It did the same in all three
+    runs: magnify on (1.1 MB a sweep over 8 sweeps), magnify off (0.8 MB a sweep over 6), and Vitrail
+    quit (0.8 MB a sweep over 6, 110.6 to 115.3 MB). That growth comes from Windows' own hover
+    tooltips and thumbnails.
