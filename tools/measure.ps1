@@ -148,6 +148,13 @@ if ($Append) {
   $line = '| {0} | {1} | {2} | {3} | {4} ({5}) | {6} | {7} | {8} | {9} | {10} | {11} |' -f `
     (Get-Date).ToString('yyyy-MM-dd HH:mm'), $Label, $Seconds, $vitrail.Processes, $vitrail.PrivateMB, `
     $vitrail.PeakMB, $vitrail.CpuPercent, $explorerDelta, $dwmDelta, $cpuNote, $total, $verdict
-  Add-Content -Encoding utf8 $file $line
-  Write-Host "Appended to $file"
+  # Insert after the table's last row, so the notes below the table stay below it.
+  $lines = [System.Collections.Generic.List[string]](Get-Content -Encoding utf8 $file)
+  $last = -1
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i].StartsWith('|')) { $last = $i } elseif ($last -ge 0 -and $lines[$i].StartsWith('#')) { break }
+  }
+  if ($last -ge 0) { $lines.Insert($last + 1, $line) } else { $lines.Add($line) }
+  Set-Content -Encoding utf8 $file $lines
+  Write-Host "Added a row to $file"
 }

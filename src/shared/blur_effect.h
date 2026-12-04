@@ -6,11 +6,10 @@
 #include <d2d1effects.h>
 #include <windows.graphics.effects.interop.h>
 
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Effects.h>
 
-#include "winrt_includes.h"
-
-namespace vitrail::tap {
+namespace vitrail {
 
 struct GaussianBlurEffect
     : winrt::implements<GaussianBlurEffect, winrt::Windows::Graphics::Effects::IGraphicsEffect,
@@ -46,23 +45,23 @@ struct GaussianBlurEffect
   HRESULT __stdcall GetProperty(UINT index, ABI::Windows::Foundation::IPropertyValue** value) noexcept override {
     *value = nullptr;
     try {
-      wf::IInspectable boxed;
+      winrt::Windows::Foundation::IInspectable boxed;
       switch (index) {
         case D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION:
-          boxed = wf::PropertyValue::CreateSingle(deviation_);
+          boxed = winrt::Windows::Foundation::PropertyValue::CreateSingle(deviation_);
           break;
         case D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION:
-          boxed = wf::PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED);
+          boxed = winrt::Windows::Foundation::PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED);
           break;
         case D2D1_GAUSSIANBLUR_PROP_BORDER_MODE:
           // Hard edges: no fade to transparent at the borders of the sampled area.
-          boxed = wf::PropertyValue::CreateUInt32(D2D1_BORDER_MODE_HARD);
+          boxed = winrt::Windows::Foundation::PropertyValue::CreateUInt32(D2D1_BORDER_MODE_HARD);
           break;
         default:
           return E_INVALIDARG;
       }
       *value = reinterpret_cast<ABI::Windows::Foundation::IPropertyValue*>(
-          winrt::detach_abi(boxed.as<wf::IPropertyValue>()));
+          winrt::detach_abi(boxed.as<winrt::Windows::Foundation::IPropertyValue>()));
       return S_OK;
     } catch (...) {
       return winrt::to_hresult();
@@ -87,4 +86,4 @@ struct GaussianBlurEffect
   winrt::Windows::Graphics::Effects::IGraphicsEffectSource source_;
 };
 
-}  // namespace vitrail::tap
+}  // namespace vitrail

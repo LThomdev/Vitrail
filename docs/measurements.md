@@ -8,6 +8,12 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-04 18:49 | M0 idle (tray, hotkey) | 60 | 1 | 1.1 (1.1) | 0 | -27.2 | 0.7 | not recorded | 1.1 | PASS |
 | 2026-12-04 19:54 | M1 idle, glass on (acrylic) | 60 | 1 | 1.1 (1.1) | 0 | -0.9 | 0.1 | explorer 0.027% (baseline 0.09%), dwm 0.113% (baseline 0.101%) | 1.1 | PASS |
 | 2026-12-04 19:55 | M1 after quit (DLL dormant in Explorer) | 30 | 0 | 0 (0) | 0 | -1.0 | 0.1 | explorer 0.036% (baseline 0.09%), dwm 0.123% (baseline 0.101%) | 0 | PASS |
+| 2026-12-04 20:36 | M2 idle, glass on, monitor pill on | 60 | 1 | 30 (30.1) | 0.046 | 0.7 | 3.1 | explorer 0.056% (baseline 0.013%), dwm 0.146% (baseline 0.102%) | 31.1 | PASS |
+| 2026-12-04 20:37 | M2 monitor panel open (charts, process list) | 30 | 1 | 32.8 (32.8) | 0.185 | 1.4 | 4.2 | explorer 0.022% (baseline 0.013%), dwm 0.382% (baseline 0.102%) | 33.8 | PASS |
+| 2026-12-04 20:38 | M2 idle again after closing the panel | 30 | 1 | 32.8 (32.8) | 0.026 | 101.9 | 4.3 | explorer 0.981% (baseline 0.013%), dwm 0.066% (baseline 0.102%) | 134.8 | FAIL |
+| 2026-12-04 20:46 | M2 rerun: idle, glass on, monitor pill on | 60 | 1 | 20 (20) | 0.026 | -2.3 | -1.9 | explorer 0.037% (baseline 0.498%), dwm 0.075% (baseline 0.077%) | 20 | PASS |
+| 2026-12-04 20:47 | M2 rerun: monitor panel open | 30 | 1 | 32.8 (32.8) | 0.305 | -2.3 | -0.8 | explorer 0.018% (baseline 0.498%), dwm 0.433% (baseline 0.077%) | 32.8 | PASS |
+| 2026-12-04 20:47 | M2 rerun: idle after closing the panel | 30 | 1 | 32.8 (32.8) | 0.015 | -1.4 | -0.8 | explorer 0.011% (baseline 0.498%), dwm 0.045% (baseline 0.077%) | 32.8 | PASS |
 
 ## Notes
 
@@ -29,3 +35,24 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
     in a 5 s sampling window.
   - These rows were measured before the final retry and crash-guard fixes in the host. Those fixes
     only change what happens when Explorer is starting or restarting, not the idle state.
+- **M2:** Two runs. The first one (20:36 to 20:38) used a baseline from an Explorer that had only been
+  running for about 3 minutes, so its last row is wrong, as explained below. The rerun (20:46 to 20:47)
+  is the one to go by.
+  - Vitrail itself: 20 to 30 MB with the monitor pill (the figure varied between runs), 32.8 MB peak
+    with the panel open. The memory doesn't go back down after the panel closes, but it doesn't grow
+    with more opens either. Most of the rise from M1's 1.1 MB is the one-time graphics stack (Direct3D
+    11 device, Direct2D, DirectWrite, Windows.UI.Composition). The widgets of milestones 3 and 4 will
+    share it.
+  - CPU while idle: 0.015% to 0.05% (one sample a second, and the pill redraws only when a value
+    changes). With the panel open, 0.2% to 0.3%, plus about 0.3% in dwm.exe to redraw the charts
+    once a second. Both go back to idle levels when the panel closes.
+  - explorer.exe: Vitrail adds nothing measurable. The monitor runs in Vitrail's own process, and the
+    styling DLL is the same as in M1.
+  - dwm.exe: a few MB at most (the pill and panel surfaces), within drift.
+  - **The FAIL row (20:38, explorer +101.9 MB) is not caused by Vitrail.** Windows Explorer loads a
+    second batch of components about 5 minutes after it starts. Its private working set jumps from
+    about 110 MB to about 212 MB, and it loads about 55 more DLLs. A fresh Explorer was logged with
+    Vitrail never started: it stayed at 108 to 110 MB for 287 s, then went to 204.9 MB at 302 s and
+    212.6 MB at 318 s, with 343 to 352 modules. The 20:38 measurement crossed that point. Its baseline
+    was taken before it, so the whole jump showed up as a delta. To measure Explorer, take the
+    baseline at least 6 minutes after Explorer starts.

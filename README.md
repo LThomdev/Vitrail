@@ -13,8 +13,8 @@ Memory and CPU results per milestone are in [docs/measurements.md](docs/measurem
 |---|---|---|
 | 0 | Tray icon, settings, kill switch, safe mode, measurement and test scripts | done |
 | 1 | Glass pills on the taskbar | done |
-| 2 | System monitor pill | next |
-| 3 | Media widget and volume mixer | |
+| 2 | System monitor pill | done |
+| 3 | Media widget and volume mixer | next |
 | 4 | Clipboard history and notepad | |
 | 5 | Start menu and flyout glass | |
 
@@ -46,6 +46,10 @@ Glass settings live in `%LOCALAPPDATA%\Vitrail\settings.ini` under `[Glass]` (tr
 settings…) and apply as soon as the file is saved: `Blur` (acrylic, gaussian, none), `BlurAmount`,
 `Tint`, `RimLight`, `CornerRadius`, `Inset`, `Padding`, `GroupGap`.
 
+Windows' own blur is the weakest blur you can get. Windows hands Vitrail the background already
+blurred, so `Blur=gaussian` adds `BlurAmount` of extra blur on top of it, and the difference is
+subtle. No setting makes the glass clearer than acrylic except `Blur=none`.
+
 Things worth knowing:
 
 - **One injection per Explorer.** XAML Diagnostics in Explorer doesn't reliably accept a second
@@ -60,6 +64,32 @@ Things worth knowing:
   inside the Claude desktop app) has its `%LOCALAPPDATA%` writes redirected, and Explorer can't see
   them. Vitrail detects this and relaunches itself through explorer.exe. Command-line switches such as
   `--safe` are lost in that relaunch, so hold Shift instead.
+
+## System monitor
+
+A small glass pill sits on the taskbar, in the free space between the app buttons and the tray. It
+shows CPU, memory, GPU and disk activity, and download and upload speed, updated once a second. Click
+it to open a panel with 60-second charts of each, and the processes using the most memory. Hover a
+chart to read all five values at that moment. Esc, a click elsewhere, or a second click on the pill
+closes the panel.
+
+- The pill is one of Vitrail's own windows, placed over the taskbar. It doesn't change the taskbar,
+  so it also runs in safe mode. It hides when the taskbar auto-hides, when a full-screen app is in
+  front, or when there is no room.
+- Settings are in `settings.ini` under `[Monitor]`: `Enabled` (1 or 0) and `Position` (`auto`,
+  `right` = left of the tray, `left` = left of the app buttons; `auto` tries right first). The pill
+  uses the `[Glass]` settings too.
+- How the values are read, with no admin rights and no performance counters:
+  - CPU: `GetSystemTimes`. This matches Task Manager's "% Processor Time" in Performance Monitor,
+    not its "Utility" number, which also counts turbo frequency and can read higher.
+  - Memory: `GlobalMemoryStatusEx`.
+  - GPU: the busiest engine of the busiest GPU, from the kernel display driver's running-time
+    statistics (`D3DKMTQueryStatistics`). This is how Task Manager picks its GPU number.
+  - Network: all physical adapters that are up (`GetIfTable2`).
+  - Disk: active time of the busiest physical disk (`IOCTL_DISK_PERFORMANCE`).
+- The process list is only read while the panel is open, once a second, on a worker thread. Processes
+  with the same name are added up (for example all `chrome.exe`). Memory is the private working set,
+  the same figure as Task Manager's "Memory" column.
 
 ## Safety
 
@@ -85,8 +115,13 @@ Things worth knowing:
 .\tools\test-m1.ps1
 ```
 
-test-m1 uses the real taskbar and restarts Explorer up to 4 times. It leaves Vitrail stopped and
-`settings.ini` as it was.
+```powershell
+.\tools\test-m2.ps1
+```
+
+test-m1 uses the real taskbar and restarts Explorer up to 4 times. test-m2 moves the mouse, clicks
+the monitor pill, opens a full-screen window and restarts Explorer once, so leave the mouse alone
+while it runs. Both leave Vitrail stopped and `settings.ini` as it was.
 
 ```powershell
 .\tools\measure.ps1 -Baseline
@@ -96,5 +131,6 @@ test-m1 uses the real taskbar and restarts Explorer up to 4 times. It leaves Vit
 .\tools\measure.ps1 -Label "M1 idle" -Append
 ```
 
-Take the baseline while Vitrail is not running (ideally on a freshly restarted Explorer), then measure
-while it runs.
+Take the baseline while Vitrail is not running, then measure while it runs. Explorer loads a second
+batch of components about 5 minutes after it starts and grows by about 100 MB, so wait at least
+6 minutes after an Explorer restart before taking the baseline.

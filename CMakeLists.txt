@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+﻿cmake_minimum_required(VERSION 3.24)
 project(Vitrail VERSION 0.1.0 LANGUAGES CXX)
 
 if(NOT MSVC)
@@ -25,6 +25,12 @@ set(VITRAIL_SHARED
   src/shared/paths.cpp
 )
 
+# System monitor sources, shared by Vitrail.exe and the monitor_probe dev tool.
+set(VITRAIL_MONITOR
+  src/host/monitor/sampler.cpp
+)
+set(VITRAIL_MONITOR_LIBS gdi32 iphlpapi)
+
 # Vitrail.exe: tray host, widgets, settings. Also runs as the short-lived --inject helper.
 add_executable(vitrail WIN32
   src/host/main.cpp
@@ -33,11 +39,23 @@ add_executable(vitrail WIN32
   src/host/settings.cpp
   src/host/shell.cpp
   src/host/vitrail.manifest
+  src/host/monitor/monitor_settings.cpp
+  src/host/monitor/monitor_widget.cpp
+  src/host/monitor/monitor_pill.cpp
+  src/host/monitor/monitor_panel.cpp
+  src/host/monitor/processes.cpp
+  src/host/ui/composition.cpp
+  src/host/ui/glass_window.cpp
+  src/host/ui/taskbar_tracker.cpp
+  src/host/ui/text.cpp
+  ${VITRAIL_MONITOR}
   ${VITRAIL_SHARED}
 )
 set_target_properties(vitrail PROPERTIES OUTPUT_NAME Vitrail)
-target_include_directories(vitrail PRIVATE src/shared)
-target_link_libraries(vitrail PRIVATE user32 gdi32 shell32 ole32)
+target_include_directories(vitrail PRIVATE src/shared "${VITRAIL_SDK_INCLUDE}/cppwinrt")
+target_compile_options(vitrail PRIVATE /bigobj)
+target_link_libraries(vitrail PRIVATE user32 gdi32 shell32 ole32 advapi32 dwmapi d3d11 d2d1 dwrite dxgi
+  runtimeobject CoreMessaging psapi dxguid ${VITRAIL_MONITOR_LIBS})
 
 # VitrailTap.dll: loaded into explorer.exe by XAML Diagnostics to restyle the taskbar.
 add_library(vitrail_tap SHARED
@@ -53,3 +71,8 @@ target_compile_options(vitrail_tap PRIVATE /bigobj)
 target_link_libraries(vitrail_tap PRIVATE runtimeobject user32 ole32 oleaut32 shell32 dxguid)
 
 add_dependencies(vitrail vitrail_tap)
+
+# Dev tool: prints the monitor's samples to compare them with Task Manager.
+add_executable(monitor_probe src/tools/monitor_probe.cpp ${VITRAIL_MONITOR} src/shared/log.cpp src/shared/paths.cpp)
+target_include_directories(monitor_probe PRIVATE src/shared)
+target_link_libraries(monitor_probe PRIVATE ${VITRAIL_MONITOR_LIBS} shell32 ole32)

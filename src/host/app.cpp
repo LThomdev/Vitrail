@@ -10,6 +10,7 @@
 #include "../shared/log.h"
 #include "../shared/paths.h"
 #include "icon.h"
+#include "monitor/monitor_widget.h"
 #include "settings.h"
 #include "shell.h"
 
@@ -123,8 +124,10 @@ class App {
   void Quit();
 
   void OnSettingsFileChanged();
+  void UpdateMonitor();
 
   std::unique_ptr<ShellStyler> styler_;
+  std::unique_ptr<monitor::MonitorWidget> monitor_;
   FILETIME settingsWriteTime_{};
   bool shellApplied_ = false;  // the DLL confirmed it is running in the current explorer.exe
   HINSTANCE instance_ = nullptr;
@@ -136,8 +139,8 @@ class App {
   SafeReason safeReason_ = SafeReason::None;
   bool hotkeyRegistered_ = false;
   bool trayAdded_ = false;
-  bool explorerRestartRequested_ = false;
-  int injectRetries_ = 0;  // retries while Explorer is still starting (XAML not loaded yet)  // the next TaskbarCreated is our own restart, not a crash
+  bool explorerRestartRequested_ = false;  // the next TaskbarCreated is our own restart, not a crash
+  int injectRetries_ = 0;                  // retries while Explorer is still starting (XAML not loaded yet)
 };
 
 int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
@@ -182,6 +185,10 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   styler_ = std::make_unique<ShellStyler>(hwnd_);
   if (!safe_) styler_->Apply();
 
+  // Widgets are Vitrail's own windows, so they run in safe mode too.
+  monitor::MonitorSettings::WriteDefaultsIfMissing();
+  UpdateMonitor();
+
   std::wstring startupNote;
   if (safe_ && safeReason_ != SafeReason::Setting) {
     startupNote = L"Safe mode: ";
@@ -223,6 +230,7 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   }
   if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
 
+  monitor_.reset();
   styler_.reset();
   if (icon_) DestroyIcon(icon_);
   Log(L"Vitrail exited.");
@@ -246,6 +254,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
     Log(L"TaskbarCreated received (Explorer started or restarted). Re-adding the tray icon.");
     AddTrayIcon();
     OnTaskbarCreated();
+    if (monitor_) monitor_->OnTaskbarCreated();
     return 0;
   }
 
@@ -342,7 +351,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           Quit();
           break;
         case IDM_RESTART_EXPLORER:
-          Log(L"Restart Explorer chosen from the tray menu.");
+          Log(L"Restart Explorer requested.");
           KillTimer(hwnd_, kReapplyTimer);
           if (styler_) styler_->Unload(3000);
           shellApplied_ = false;
@@ -485,6 +494,23 @@ void App::OnSettingsFileChanged() {
   settingsWriteTime_ = info.ftLastWriteTime;
   Log(L"settings.ini changed. Applying.");
   if (styler_ && !safe_) styler_->Reload();
+  UpdateMonitor();
+}
+
+void App::UpdateMonitor() {
+  const auto settings = monitor::MonitorSettings::Load();
+  const auto glass = GlassSettings::Load();
+  if (!settings.enabled) {
+    if (monitor_) Log(L"System monitor turned off in settings.ini.");
+    monitor_.reset();
+    return;
+  }
+  if (monitor_) {
+    monitor_->ApplySettings(settings, glass);
+    return;
+  }
+  monitor_ = std::make_unique<monitor::MonitorWidget>(settings, glass);
+  if (!monitor_->Ok()) monitor_.reset();
 }
 
 void App::OnShellDone(HRESULT hr) {

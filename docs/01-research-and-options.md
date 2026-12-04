@@ -177,10 +177,35 @@ process list is only queried while its panel is open.
 - **Ending Explorer with exit code 1** is treated as "Exit Explorer", and Windows does not restart the
   shell. Vitrail uses Task Manager's exit code, and starts explorer.exe itself if no shell appears
   within 10 s.
-- **Adjustable blur:** inside Explorer's XAML, a composition `GaussianBlurEffect` over
-  `CreateHostBackdropBrush()` works, so the taskbar pills honour `BlurAmount`. Whether the same works
-  in Vitrail's own windows (the widget panels) is still open. M1 has no window of its own, so this is
-  tested in milestone 2 with the first panel.
+- **Adjustable blur (corrected in milestone 2):** a composition `GaussianBlurEffect` over
+  `CreateHostBackdropBrush()` runs without errors, both in Explorer's XAML and in Vitrail's own
+  windows. But the host backdrop that DWM hands over is **already blurred** at a fixed strength. In
+  milestone 2 the monitor panel was captured over a striped test pattern: 8 px stripes were fully
+  smeared in every mode, and over 64 px blocks `BlurAmount=1`, `BlurAmount=60` and acrylic looked
+  almost the same. So `BlurAmount` only adds blur on top of Windows' blur, and the effect is subtle.
+  No documented API gives a weaker blur than DWM's: `CreateBackdropBrush()` only sees Vitrail's own
+  visuals, and screen capture would be heavy and show a capture border. The M1 claim that the pills
+  "honour BlurAmount" was too strong; the settings file and README now say what it really does.
+
+## 4c. Findings during milestone 2
+
+- **CPU:** `GetSystemTimes` matches Performance Monitor's "% Processor Time". Task Manager shows
+  "% Processor Utility", which scales with turbo frequency and reads higher on a busy CPU. Getting
+  that needs performance counters, so Vitrail shows the classic figure.
+- **GPU:** `D3DKMTQueryStatistics` (node running time, in 100 ns units) needs no admin rights. Over a
+  1 s window it matched the "GPU Engine" performance counters. The busiest engine is the figure Task
+  Manager shows.
+- **Disk:** `IOCTL_DISK_PERFORMANCE` works on `\\.\PhysicalDriveN` opened with no access rights, so no
+  admin is needed. Active time = 1 − idle time / elapsed time.
+- **Own windows with composition:** a Win32 window with `WS_EX_NOREDIRECTIONBITMAP`, a
+  `DesktopWindowTarget` and `DWMWA_USE_HOSTBACKDROPBRUSH` gets the same backdrop as the taskbar
+  pills. The Direct3D, Direct2D and composition stack costs about 20 MB of private memory once per
+  process.
+- **Taskbar child windows:** after an Explorer restart, `Shell_TrayWnd` exists for a while before its
+  `TrayNotifyWnd` and `Start` children do, so the tracker looks for them again until they appear.
+- **Explorer's own growth:** about 5 minutes after it starts, Explorer loads about 55 more DLLs and
+  its private memory goes from about 110 MB to about 212 MB, with or without Vitrail. Measurements
+  of Explorer must take their baseline after that point.
 
 ## 5. Proposed milestones (after the choice)
 

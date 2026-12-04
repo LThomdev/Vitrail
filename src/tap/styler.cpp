@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "../shared/log.h"
-#include "blur_effect.h"
+#include "../shared/blur_effect.h"
 
 namespace vitrail::tap {
 namespace {
