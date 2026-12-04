@@ -89,8 +89,10 @@ $rows = foreach ($group in 'Vitrail', 'explorer', 'dwm') {
 if ($Baseline) {
   $data = @{
     Taken    = (Get-Date).ToString('s')
-    Explorer = ($rows | Where-Object Group -eq 'explorer').PrivateMB
-    Dwm      = ($rows | Where-Object Group -eq 'dwm').PrivateMB
+    Explorer    = ($rows | Where-Object Group -eq 'explorer').PrivateMB
+    Dwm         = ($rows | Where-Object Group -eq 'dwm').PrivateMB
+    ExplorerCpu = ($rows | Where-Object Group -eq 'explorer').CpuPercent
+    DwmCpu      = ($rows | Where-Object Group -eq 'dwm').CpuPercent
   }
   $data | ConvertTo-Json | Set-Content -Encoding utf8 $baselineFile
   $rows | Format-Table -AutoSize
@@ -106,10 +108,15 @@ $explorer = $rows | Where-Object Group -eq 'explorer'
 $dwm = $rows | Where-Object Group -eq 'dwm'
 $explorerDelta = $null
 $dwmDelta = $null
+$cpuNote = "explorer {0}%, dwm {1}%" -f $explorer.CpuPercent, $dwm.CpuPercent
 if (Test-Path $baselineFile) {
   $base = Get-Content -Raw $baselineFile | ConvertFrom-Json
   $explorerDelta = [Math]::Round($explorer.PrivateMB - $base.Explorer, 1)
   $dwmDelta = [Math]::Round($dwm.PrivateMB - $base.Dwm, 1)
+  if ($null -ne $base.ExplorerCpu) {
+    $cpuNote = "explorer {0}% (baseline {1}%), dwm {2}% (baseline {3}%)" -f `
+      $explorer.CpuPercent, $base.ExplorerCpu, $dwm.CpuPercent, $base.DwmCpu
+  }
 } else {
   Write-Warning 'No baseline found. Run with -Baseline while Vitrail is not running to get explorer/dwm deltas.'
 }
@@ -123,7 +130,7 @@ $rows | Format-Table -AutoSize
 Write-Host ("Explorer delta vs baseline: {0} MB   dwm delta vs baseline: {1} MB" -f $explorerDelta, $dwmDelta)
 Write-Host ("Budget check: Vitrail peak {0} MB + explorer added {1} MB = {2} MB of {3} MB -> {4}" -f `
     $vitrail.PeakMB, $added, $total, $budgetMB, $verdict)
-Write-Host ("Vitrail CPU over {0} s: {1}%" -f $Seconds, $vitrail.CpuPercent)
+Write-Host ("Vitrail CPU over {0} s: {1}%   {2}" -f $Seconds, $vitrail.CpuPercent, $cpuNote)
 
 if ($Append) {
   $file = Join-Path $repoRoot 'docs\measurements.md'
@@ -134,13 +141,13 @@ if ($Append) {
       'Private working set in MB. CPU is the average over the window, as a percentage of all logical processors.',
       'Explorer and dwm deltas compare with a baseline taken while Vitrail was not running, so they are approximate.',
       '',
-      '| Date | Label | Window (s) | Vitrail processes | Vitrail MB (peak) | Vitrail CPU % | explorer delta MB | dwm delta MB | Budget total MB | Result |',
-      '|---|---|---|---|---|---|---|---|---|---|'
+      '| Date | Label | Window (s) | Vitrail processes | Vitrail MB (peak) | Vitrail CPU % | explorer delta MB | dwm delta MB | explorer / dwm CPU % (baseline) | Budget total MB | Result |',
+      '|---|---|---|---|---|---|---|---|---|---|---|'
     ) | Set-Content -Encoding utf8 $file
   }
-  $line = '| {0} | {1} | {2} | {3} | {4} ({5}) | {6} | {7} | {8} | {9} | {10} |' -f `
+  $line = '| {0} | {1} | {2} | {3} | {4} ({5}) | {6} | {7} | {8} | {9} | {10} | {11} |' -f `
     (Get-Date).ToString('yyyy-MM-dd HH:mm'), $Label, $Seconds, $vitrail.Processes, $vitrail.PrivateMB, `
-    $vitrail.PeakMB, $vitrail.CpuPercent, $explorerDelta, $dwmDelta, $total, $verdict
+    $vitrail.PeakMB, $vitrail.CpuPercent, $explorerDelta, $dwmDelta, $cpuNote, $total, $verdict
   Add-Content -Encoding utf8 $file $line
   Write-Host "Appended to $file"
 }

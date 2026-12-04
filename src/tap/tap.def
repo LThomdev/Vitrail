@@ -1,0 +1,4 @@
+LIBRARY VitrailTap
+EXPORTS
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE

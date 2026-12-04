@@ -11,6 +11,7 @@ namespace {
 
 constexpr LONGLONG kMaxLogBytes = 1024 * 1024;
 SRWLOCK g_lock = SRWLOCK_INIT;
+const wchar_t* g_fileName = L"vitrail.log";
 
 void RotateIfLarge(const std::wstring& path) {
   WIN32_FILE_ATTRIBUTE_DATA info{};
@@ -22,6 +23,8 @@ void RotateIfLarge(const std::wstring& path) {
 }
 
 }  // namespace
+
+void SetLogFileName(const wchar_t* name) { g_fileName = name; }
 
 void Log(const wchar_t* format, ...) {
   wchar_t message[1024];
@@ -44,7 +47,7 @@ void Log(const wchar_t* format, ...) {
   if (bytes <= 0) return;
 
   AcquireSRWLockExclusive(&g_lock);
-  static const std::wstring path = DataFile(L"vitrail.log");
+  static const std::wstring path = DataFile(g_fileName);
   RotateIfLarge(path);
   HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);

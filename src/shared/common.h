@@ -26,6 +26,10 @@ enum class RemoteCommand : WPARAM {
   AlreadyRunning = 1,  // a second copy was started: tell the user
   Quit = 2,            // normal quit (Vitrail.exe --quit)
   KillSwitch = 3,      // same as the kill switch hotkey (Vitrail.exe --kill)
+  ShellOff = 4,        // safe mode for this session: restore the shell (Vitrail.exe --shell-off)
+  ShellOn = 5,         // leave session safe mode and restyle the shell (Vitrail.exe --shell-on)
+  DumpTree = 6,        // write the taskbar's visual tree to tap-tree.txt (Vitrail.exe --dump-tree)
+  RestartExplorer = 7, // restart Explorer and restyle it (Vitrail.exe --restart-explorer)
 };
 
 }  // namespace vitrail

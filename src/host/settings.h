@@ -16,4 +16,9 @@ struct Settings {
   void Save() const;
 };
 
+// Crash guard: remembers when Explorer restarted while Vitrail had restyled it.
+// Records one restart and returns true when there were 2 or more within 5 minutes.
+bool RecordExplorerRestart();
+void ResetExplorerRestarts();
+
 }  // namespace vitrail

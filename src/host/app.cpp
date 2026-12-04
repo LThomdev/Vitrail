@@ -1,33 +1,43 @@
 #include "app.h"
 
+#include <appmodel.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <memory>
+
+#include "../shared/glass_settings.h"
+#include "../shared/log.h"
+#include "../shared/paths.h"
 #include "icon.h"
-#include "log.h"
-#include "paths.h"
 #include "settings.h"
+#include "shell.h"
 
 namespace vitrail {
 namespace {
 
 constexpr UINT kTrayId = 1;
 constexpr int kKillSwitchHotkeyId = 1;
+constexpr UINT_PTR kReapplyTimer = 1;
+constexpr UINT_PTR kSettingsTimer = 2;
 
 enum MenuId : UINT {
   IDM_SAFE_MODE = 100,
+  IDM_GLASS_SETTINGS,
   IDM_OPEN_DATA,
   IDM_KILL_SWITCH,
   IDM_QUIT,
+  IDM_RESTART_EXPLORER,
 };
 
-enum class SafeReason { None, Setting, CommandLine, ShiftKey };
+enum class SafeReason { None, Setting, CommandLine, ShiftKey, CrashGuard };
 
 const wchar_t* SafeReasonText(SafeReason reason) {
   switch (reason) {
     case SafeReason::Setting: return L"turned on in the tray menu";
     case SafeReason::CommandLine: return L"started with --safe";
     case SafeReason::ShiftKey: return L"Shift was held at startup";
+    case SafeReason::CrashGuard: return L"Explorer restarted twice within 5 minutes while restyled";
     case SafeReason::None: break;
   }
   return L"off";
@@ -37,6 +47,11 @@ struct LaunchOptions {
   bool safe = false;
   bool quit = false;
   bool kill = false;
+  bool shellOn = false;
+  bool shellOff = false;
+  bool dumpTree = false;
+  bool restartExplorer = false;
+  DWORD injectFor = 0;  // --inject <hostPid>: run as the injection helper
 };
 
 LaunchOptions ParseCommandLine() {
@@ -48,6 +63,11 @@ LaunchOptions ParseCommandLine() {
     if (_wcsicmp(argv[i], L"--safe") == 0) opts.safe = true;
     else if (_wcsicmp(argv[i], L"--quit") == 0) opts.quit = true;
     else if (_wcsicmp(argv[i], L"--kill") == 0) opts.kill = true;
+    else if (_wcsicmp(argv[i], L"--shell-on") == 0) opts.shellOn = true;
+    else if (_wcsicmp(argv[i], L"--shell-off") == 0) opts.shellOff = true;
+    else if (_wcsicmp(argv[i], L"--dump-tree") == 0) opts.dumpTree = true;
+    else if (_wcsicmp(argv[i], L"--restart-explorer") == 0) opts.restartExplorer = true;
+    else if (_wcsicmp(argv[i], L"--inject") == 0 && i + 1 < argc) opts.injectFor = wcstoul(argv[++i], nullptr, 10);
   }
   LocalFree(argv);
   return opts;
@@ -96,9 +116,17 @@ class App {
   void ShowTrayMenu(POINT pt);
   void RegisterKillSwitch();
   void SetSafeMode(bool on, SafeReason reason);
+  void OnTaskbarCreated();
+  void OnExplorerRestarted();
+  void OnShellDone(HRESULT hr);
   void KillSwitch();
   void Quit();
 
+  void OnSettingsFileChanged();
+
+  std::unique_ptr<ShellStyler> styler_;
+  FILETIME settingsWriteTime_{};
+  bool shellApplied_ = false;  // the DLL confirmed it is running in the current explorer.exe
   HINSTANCE instance_ = nullptr;
   HWND hwnd_ = nullptr;
   HICON icon_ = nullptr;
@@ -108,10 +136,13 @@ class App {
   SafeReason safeReason_ = SafeReason::None;
   bool hotkeyRegistered_ = false;
   bool trayAdded_ = false;
+  bool explorerRestartRequested_ = false;
+  int injectRetries_ = 0;  // retries while Explorer is still starting (XAML not loaded yet)  // the next TaskbarCreated is our own restart, not a crash
 };
 
 int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   instance_ = instance;
+  GlassSettings::WriteDefaultsIfMissing();
   settings_ = Settings::Load();
 
   // Decide on safe mode before anything could touch the shell.
@@ -148,6 +179,9 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   AddTrayIcon();
   RegisterKillSwitch();
 
+  styler_ = std::make_unique<ShellStyler>(hwnd_);
+  if (!safe_) styler_->Apply();
+
   std::wstring startupNote;
   if (safe_ && safeReason_ != SafeReason::Setting) {
     startupNote = L"Safe mode: ";
@@ -161,12 +195,35 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   }
   if (!startupNote.empty()) Notify(L"Vitrail", startupNote.c_str());
 
-  MSG msg;
-  while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    TranslateMessage(&msg);
-    DispatchMessageW(&msg);
+  // Watch the data folder so edits to settings.ini apply as soon as the file is saved. The wait costs
+  // nothing while idle.
+  HANDLE change = FindFirstChangeNotificationW(DataDir().c_str(), FALSE, FILE_NOTIFY_CHANGE_LAST_WRITE);
+  WIN32_FILE_ATTRIBUTE_DATA info{};
+  if (GetFileAttributesExW(DataFile(L"settings.ini").c_str(), GetFileExInfoStandard, &info)) {
+    settingsWriteTime_ = info.ftLastWriteTime;
   }
+  bool running = true;
+  while (running) {
+    const DWORD count = change != INVALID_HANDLE_VALUE ? 1 : 0;
+    const DWORD wait = MsgWaitForMultipleObjectsEx(count, &change, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    if (count && wait == WAIT_OBJECT_0) {
+      FindNextChangeNotification(change);
+      SetTimer(hwnd_, kSettingsTimer, 300, nullptr);  // let the editor finish writing
+      continue;
+    }
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      if (msg.message == WM_QUIT) {
+        running = false;
+        break;
+      }
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+    }
+  }
+  if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
 
+  styler_.reset();
   if (icon_) DestroyIcon(icon_);
   Log(L"Vitrail exited.");
   return 0;
@@ -188,6 +245,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == taskbarCreatedMsg_ && taskbarCreatedMsg_ != 0) {
     Log(L"TaskbarCreated received (Explorer started or restarted). Re-adding the tray icon.");
     AddTrayIcon();
+    OnTaskbarCreated();
     return 0;
   }
 
@@ -215,6 +273,39 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           Log(L"Kill switch requested from the command line.");
           KillSwitch();
           break;
+        case RemoteCommand::ShellOff:
+          Log(L"Shell styling turned off from the command line.");
+          SetSafeMode(true, SafeReason::CommandLine);
+          break;
+        case RemoteCommand::ShellOn:
+          Log(L"Shell styling turned on from the command line.");
+          ResetExplorerRestarts();
+          if (settings_.safeMode) {  // also clears a safe mode the crash guard saved
+            settings_.safeMode = false;
+            settings_.Save();
+          }
+          SetSafeMode(false, SafeReason::None);
+          break;
+        case RemoteCommand::RestartExplorer:
+          PostMessageW(hwnd_, WM_COMMAND, IDM_RESTART_EXPLORER, 0);
+          break;
+        case RemoteCommand::DumpTree:
+          Log(L"Tree dump %s.", styler_ && styler_->Dump() ? L"written" : L"failed (styling not active)");
+          break;
+      }
+      return 0;
+
+    case WM_VITRAIL_SHELL_DONE:
+      OnShellDone(static_cast<HRESULT>(wp));
+      return 0;
+
+    case WM_TIMER:
+      if (wp == kReapplyTimer) {
+        KillTimer(hwnd_, kReapplyTimer);
+        if (!safe_ && styler_) styler_->Apply();
+      } else if (wp == kSettingsTimer) {
+        KillTimer(hwnd_, kSettingsTimer);
+        OnSettingsFileChanged();
       }
       return 0;
 
@@ -231,10 +322,14 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           const bool on = !safe_;
           settings_.safeMode = on;
           settings_.Save();
+          if (!on) ResetExplorerRestarts();
           SetSafeMode(on, SafeReason::Setting);
           Log(L"Safe mode turned %s from the tray menu.", on ? L"on" : L"off");
           break;
         }
+        case IDM_GLASS_SETTINGS:
+          ShellExecuteW(hwnd_, L"open", DataFile(L"settings.ini").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+          break;
         case IDM_OPEN_DATA:
           ShellExecuteW(hwnd_, L"open", DataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
           break;
@@ -245,6 +340,14 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
         case IDM_QUIT:
           Log(L"Quit chosen from the tray menu.");
           Quit();
+          break;
+        case IDM_RESTART_EXPLORER:
+          Log(L"Restart Explorer chosen from the tray menu.");
+          KillTimer(hwnd_, kReapplyTimer);
+          if (styler_) styler_->Unload(3000);
+          shellApplied_ = false;
+          explorerRestartRequested_ = true;  // set first: TaskbarCreated can arrive during the restart
+          if (!RestartExplorer()) explorerRestartRequested_ = false;
           break;
       }
       return 0;
@@ -332,7 +435,9 @@ void App::ShowTrayMenu(POINT pt) {
   AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, title.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (safe_ ? MF_CHECKED : MF_UNCHECKED), IDM_SAFE_MODE, L"Safe mode (no shell changes)");
+  AppendMenuW(menu, MF_STRING, IDM_GLASS_SETTINGS, L"Glass settings…");
   AppendMenuW(menu, MF_STRING, IDM_OPEN_DATA, L"Open data folder");
+  AppendMenuW(menu, MF_STRING, IDM_RESTART_EXPLORER, L"Restart Explorer");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   const std::wstring kill =
       L"Kill switch: restore shell and quit\t" + HotkeyText(settings_.killModifiers, settings_.killKey);
@@ -359,18 +464,121 @@ void App::RegisterKillSwitch() {
 }
 
 void App::SetSafeMode(bool on, SafeReason reason) {
+  const bool changed = on != safe_;
   safe_ = on;
   safeReason_ = on ? reason : SafeReason::None;
   UpdateTrayTip();
+  if (!styler_ || !changed) return;  // at startup the styler does not exist yet
+  if (on) {
+    KillTimer(hwnd_, kReapplyTimer);
+    styler_->Restore(3000);
+    shellApplied_ = false;
+  } else {
+    styler_->Apply();
+  }
+}
+
+void App::OnSettingsFileChanged() {
+  WIN32_FILE_ATTRIBUTE_DATA info{};
+  if (!GetFileAttributesExW(DataFile(L"settings.ini").c_str(), GetFileExInfoStandard, &info)) return;
+  if (CompareFileTime(&info.ftLastWriteTime, &settingsWriteTime_) == 0) return;  // another file changed
+  settingsWriteTime_ = info.ftLastWriteTime;
+  Log(L"settings.ini changed. Applying.");
+  if (styler_ && !safe_) styler_->Reload();
+}
+
+void App::OnShellDone(HRESULT hr) {
+  if (styler_) styler_->OnHelperDone();
+  if (hr == VITRAIL_E_EXPLORER_USED) {
+    shellApplied_ = false;
+    Notify(L"Vitrail",
+           L"The kill switch was used in this Explorer session. Choose Restart Explorer in the tray menu to "
+           L"bring the glass back.");
+    return;
+  }
+  if (hr == VITRAIL_E_EXPLORER_EXITED) {
+    // Explorer went away while our DLL was loading into it: count it like a restart while styled.
+    shellApplied_ = true;
+    OnExplorerRestarted();
+    return;
+  }
+  if (hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND) && !safe_ && injectRetries_ < 15) {
+    ++injectRetries_;
+    Log(L"Explorer's taskbar is not ready yet. Trying again in 2 seconds (%d of 15).", injectRetries_);
+    SetTimer(hwnd_, kReapplyTimer, 2000, nullptr);
+    return;
+  }
+  injectRetries_ = 0;
+  if (FAILED(hr)) {
+    shellApplied_ = false;
+    wchar_t text[160];
+    swprintf_s(text, L"Couldn't restyle the taskbar (error 0x%08X). Details are in vitrail.log.",
+               static_cast<unsigned>(hr));
+    Notify(L"Vitrail", text);
+    return;
+  }
+  shellApplied_ = true;
+  Log(L"Taskbar styling DLL connected.");
+  // Safe mode may have been switched on while the helper was running.
+  if (safe_ && styler_) {
+    styler_->Restore(3000);
+    shellApplied_ = false;
+  }
+}
+
+void App::OnTaskbarCreated() {
+  if (explorerRestartRequested_) {
+    explorerRestartRequested_ = false;
+    if (safe_ || !styler_) return;
+    Log(L"Explorer restarted at the user's request. Applying the taskbar styling in 2 seconds.");
+    SetTimer(hwnd_, kReapplyTimer, 2000, nullptr);
+    return;
+  }
+  if (safe_ || !styler_) return;
+  if (!shellApplied_) {
+    // The glass is wanted but not on yet (for example the first attempt came while Explorer was
+    // still starting). A new taskbar is a good moment to try again; it is not a crash.
+    if (!styler_->Busy() && !styler_->IsActive()) SetTimer(hwnd_, kReapplyTimer, 2000, nullptr);
+    return;
+  }
+  if (styler_->IsActive()) return;  // the DLL is still there, so Explorer did not actually restart
+  OnExplorerRestarted();
+}
+
+void App::OnExplorerRestarted() {
+  if (safe_ || !shellApplied_) return;
+  // Explorer restarted, and our DLL went with it.
+  shellApplied_ = false;
+  if (RecordExplorerRestart()) {
+    settings_.safeMode = true;
+    settings_.Save();
+    SetSafeMode(true, SafeReason::CrashGuard);
+    Notify(L"Vitrail switched to safe mode",
+           L"Explorer restarted twice within 5 minutes while restyled. The taskbar is left as it is. Untick "
+           L"Safe mode in the tray menu to try again.");
+    return;
+  }
+  Log(L"Explorer restarted. Reapplying the taskbar styling in 2 seconds.");
+  SetTimer(hwnd_, kReapplyTimer, 2000, nullptr);
 }
 
 void App::KillSwitch() {
-  // The kill switch must work even when something is wrong, so it does the minimum and exits.
-  Log(L"Kill switch: exiting.");
-  Quit();
+  // The kill switch must work even when something is wrong: short timeouts, and if the DLL in
+  // Explorer does not answer, restart Explorer, which always brings back the stock taskbar.
+  Log(L"Kill switch: restoring the shell and exiting.");
+  KillTimer(hwnd_, kReapplyTimer);
+  if (styler_ && !styler_->Unload(1500) && styler_->IsActive()) {
+    Log(L"Kill switch: the styling DLL did not answer. Restarting Explorer.");
+    RestartExplorer();
+  }
+  if (hwnd_) DestroyWindow(hwnd_);
 }
 
 void App::Quit() {
+  KillTimer(hwnd_, kReapplyTimer);
+  if (styler_ && !styler_->Restore(5000)) {
+    Log(L"Quit: the styling DLL did not confirm the restore. It will restore itself when Vitrail exits.");
+  }
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -379,11 +587,31 @@ void App::Quit() {
 int RunApp(HINSTANCE instance) {
   const LaunchOptions opts = ParseCommandLine();
 
-  if (opts.quit || opts.kill) {
+  if (opts.injectFor != 0) return RunInjectHelper(opts.injectFor);
+
+  if (opts.quit || opts.kill || opts.shellOn || opts.shellOff || opts.dumpTree || opts.restartExplorer) {
     if (HWND running = FindWindowW(kMainWindowClass, nullptr)) {
-      const auto cmd = opts.kill ? RemoteCommand::KillSwitch : RemoteCommand::Quit;
+      RemoteCommand cmd = RemoteCommand::Quit;
+      if (opts.kill) cmd = RemoteCommand::KillSwitch;
+      else if (opts.shellOn) cmd = RemoteCommand::ShellOn;
+      else if (opts.shellOff) cmd = RemoteCommand::ShellOff;
+      else if (opts.dumpTree) cmd = RemoteCommand::DumpTree;
+      else if (opts.restartExplorer) cmd = RemoteCommand::RestartExplorer;
       PostMessageW(running, WM_VITRAIL_COMMAND, static_cast<WPARAM>(cmd), 0);
     }
+    return 0;
+  }
+
+  // If Vitrail was started from inside a packaged (MSIX) app, it inherits that app's package context:
+  // its writes under %LOCALAPPDATA% are redirected to a private folder that explorer.exe cannot see,
+  // so the taskbar DLL could not be loaded. Start a clean copy through the shell instead.
+  UINT32 packageNameLength = 0;
+  if (GetCurrentPackageFullName(&packageNameLength, nullptr) != APPMODEL_ERROR_NO_PACKAGE) {
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::wstring args = std::wstring(L"\"") + exe + L"\"";
+    Log(L"Started inside another app's package context. Relaunching through Explorer.");
+    ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
     return 0;
   }
 

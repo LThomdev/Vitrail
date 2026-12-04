@@ -36,6 +36,41 @@ Settings Settings::Load() {
   return s;
 }
 
+namespace {
+
+constexpr int kMaxRestarts = 2;
+constexpr ULONGLONG kRestartWindowSeconds = 300;
+
+ULONGLONG NowSeconds() {
+  FILETIME ft;
+  GetSystemTimeAsFileTime(&ft);
+  return ((static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / 10000000ULL;
+}
+
+}  // namespace
+
+bool RecordExplorerRestart() {
+  wchar_t buf[512] = {};
+  GetPrivateProfileStringW(L"CrashGuard", L"Restarts", L"", buf, 512, IniPath().c_str());
+  const ULONGLONG now = NowSeconds();
+  std::wstring kept;
+  int count = 1;  // this restart
+  for (wchar_t* context = nullptr, *tok = wcstok_s(buf, L",", &context); tok; tok = wcstok_s(nullptr, L",", &context)) {
+    const ULONGLONG t = _wcstoui64(tok, nullptr, 10);
+    if (t != 0 && t <= now && now - t < kRestartWindowSeconds) {
+      kept += std::to_wstring(t) + L",";
+      ++count;
+    }
+  }
+  kept += std::to_wstring(now);
+  WritePrivateProfileStringW(L"CrashGuard", L"Restarts", kept.c_str(), IniPath().c_str());
+  return count >= kMaxRestarts;
+}
+
+void ResetExplorerRestarts() {
+  WritePrivateProfileStringW(L"CrashGuard", L"Restarts", L"", IniPath().c_str());
+}
+
 void Settings::Save() const {
   WriteUInt(L"General", L"SafeMode", safeMode ? 1 : 0);
   WriteUInt(L"KillSwitch", L"Modifiers", killModifiers);

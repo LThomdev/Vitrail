@@ -1,0 +1,79 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "../shared/glass_settings.h"
+#include "winrt_includes.h"
+
+namespace vitrail::tap {
+
+// Turns one taskbar (one XAML root) into floating glass pills, and puts it back exactly as it was.
+//
+// What it changes in explorer's XAML tree:
+//   * the opacity of Rectangle#BackgroundFill and Rectangle#BackgroundStroke (set to 0; originals kept)
+//   * one Grid of its own, added to the background grid behind the buttons, holding the pill shapes
+// Everything else (buttons, tray, layout) is left untouched. Restore() undoes both changes.
+class TaskbarStyler {
+ public:
+  explicit TaskbarStyler(const wux::FrameworkElement& frame);
+  ~TaskbarStyler();
+  TaskbarStyler(const TaskbarStyler&) = delete;
+  TaskbarStyler& operator=(const TaskbarStyler&) = delete;
+
+  bool IsFor(const wux::FrameworkElement& frame) const;
+  bool Alive() const;
+
+  // Finds the parts of the taskbar and applies the style. Returns false if the tree is not ready yet.
+  bool Apply(const GlassSettings& settings);
+  // Recomputes pill positions from the current button layout. Cheap when nothing moved.
+  void UpdateLayout();
+  void Restore();
+
+  template <typename F>
+  void OnLayoutChanged(F&& handler) { layoutHandler_ = std::forward<F>(handler); }
+
+ private:
+  struct Pill {
+    wuxc::Grid root{nullptr};
+    wuxc::Border blur{nullptr};
+    wuxc::Border tint{nullptr};
+    wuc::SpriteVisual sprite{nullptr};
+    wuc::CompositionRoundedRectangleGeometry clipGeometry{nullptr};
+    wf::Rect rect{};
+  };
+
+  bool FindParts();
+  void HideBackground(const wuxs::Shape& shape, double& original, int64_t& token);
+  void BuildBrushes();
+  Pill MakePill();
+  void PlacePill(Pill& pill, const wf::Rect& rect);
+  std::vector<wf::Rect> ComputePillRects() const;
+
+  winrt::weak_ref<wux::FrameworkElement> frame_;
+  wux::FrameworkElement root_{nullptr};
+  wuxc::Grid backgroundGrid_{nullptr};
+  wuxs::Shape fill_{nullptr};
+  wuxs::Shape stroke_{nullptr};
+  wux::FrameworkElement repeater_{nullptr};
+  wuxc::Panel trayPanel_{nullptr};
+  double fillOpacity_ = 1.0;
+  double strokeOpacity_ = 1.0;
+  int64_t fillToken_ = 0;
+  int64_t strokeToken_ = 0;
+  bool applied_ = false;
+
+  GlassSettings settings_;
+  wuxc::Grid host_{nullptr};
+  std::vector<Pill> pills_;
+  wuxm::Brush blurBrush_{nullptr};
+  wuxm::Brush tintBrush_{nullptr};
+  wuxm::Brush rimBrush_{nullptr};
+  wuc::CompositionEffectFactory effectFactory_{nullptr};
+
+  wux::FrameworkElement::LayoutUpdated_revoker layoutRevoker_;
+  std::function<void()> layoutHandler_;
+};
+
+}  // namespace vitrail::tap

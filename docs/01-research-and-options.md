@@ -158,6 +158,30 @@ process list is only queried while its panel is open.
   dwm.exe, and average CPU over a 60-second idle window. Results go in `docs/measurements.md` after
   every milestone.
 
+## 4b. Findings during milestone 1 (build 26300)
+
+- **Injection that works:** the helper calls `InitializeXamlDiagnosticsEx(L"VisualDiagConnectionN",
+  explorerPid, nullptr, dllPath, CLSID, initData)` and stays alive until the DLL reports in. Other endpoint
+  names fail with 0x80070490. A window hook on the taskbar thread never loaded the DLL into Explorer.
+- **"Not found" while Explorer is starting:** before Explorer has loaded XAML, the call returns
+  0x80070490. Retries in the same process keep failing even after XAML loads, but a new helper process
+  succeeds. So the host retries with a new helper every 2 s, for up to 30 s.
+- **Only one connection per Explorer process:** after a session was closed cleanly (Unadvise, DLL
+  unloaded), a second connection sometimes made `AdviseVisualTreeChange` fail with E_UNEXPECTED, and
+  once made Explorer fail fast inside Windows.UI.Xaml.dll (stowed exception 0x8000FFFF). The DLL now
+  stays dormant after a quit and is reattached later; see the README.
+- **Smart App Control** blocks Explorer from loading an unsigned DLL (CodeIntegrity events
+  3033/3077/3118).
+- **MSIX package context** redirects `%LOCALAPPDATA%` for processes started from inside a packaged app,
+  so a DLL path written there is invisible to Explorer.
+- **Ending Explorer with exit code 1** is treated as "Exit Explorer", and Windows does not restart the
+  shell. Vitrail uses Task Manager's exit code, and starts explorer.exe itself if no shell appears
+  within 10 s.
+- **Adjustable blur:** inside Explorer's XAML, a composition `GaussianBlurEffect` over
+  `CreateHostBackdropBrush()` works, so the taskbar pills honour `BlurAmount`. Whether the same works
+  in Vitrail's own windows (the widget panels) is still open. M1 has no window of its own, so this is
+  tested in milestone 2 with the first panel.
+
 ## 5. Proposed milestones (after the choice)
 
 0. Skeleton: tray icon, settings file, kill switch hotkey, safe mode, measurement script.
