@@ -1,0 +1,31 @@
+#pragma once
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <string>
+#include <string_view>
+
+namespace vitrail {
+
+inline constexpr wchar_t kAppName[] = L"Vitrail";
+inline constexpr wchar_t kAppVersion[] = L"0.1.0";
+inline constexpr wchar_t kMainWindowClass[] = L"Vitrail.Host";
+inline constexpr wchar_t kInstanceMutex[] = L"Local\\Vitrail.SingleInstance";
+
+// Private messages handled by the host window.
+inline constexpr UINT WM_VITRAIL_TRAY = WM_APP + 1;     // tray icon callback
+inline constexpr UINT WM_VITRAIL_COMMAND = WM_APP + 2;  // wParam = RemoteCommand, sent by a second instance
+
+enum class RemoteCommand : WPARAM {
+  AlreadyRunning = 1,  // a second copy was started: tell the user
+  Quit = 2,            // normal quit (Vitrail.exe --quit)
+  KillSwitch = 3,      // same as the kill switch hotkey (Vitrail.exe --kill)
+};
+
+}  // namespace vitrail
