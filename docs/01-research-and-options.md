@@ -233,6 +233,32 @@ process list is only queried while its panel is open.
 - **Synthetic input:** `SetCursorPos` produces no XAML pointer events in the taskbar (relative
   `mouse_event` moves do), and a pointer that jumps away produces no exit. While magnifying, a 120 ms
   timer compares the cursor with the bar's rectangle as a safety net.
+- **The part of an icon above the bar (pop-out hover and clicks):**
+  - The taskbar's `PointerExited` carries the last position inside the bar, so where the pointer went
+    has to come from the real cursor.
+  - XAML hit-tests popups ahead of the island's own content. A hit-testable overlay over the bar takes
+    every pointer event from the buttons. The overlay is made hit-testable (and its window
+    non-transparent) only while the cursor is on an enlarged top; a 15 ms timer follows the cursor
+    there, since the taskbar sees no input. A non-transparent overlay at other times would also cover
+    the 2 px strip that reveals a hidden taskbar.
+  - Explorer counts the pointer over its own popup windows as being on the taskbar, so an auto-hiding
+    taskbar stays up while the pointer rests on a top, and hides normally once it leaves.
+  - While a window preview is open, Explorer's preview host (`XamlExplorerHostIslandWindow`, a
+    full-screen topmost window) takes the clicks in the gap between the bar and the preview, which is
+    where the enlarged tops are. The overlay never sees them. So, only while the cursor is on a top,
+    a `WH_MOUSE_LL` hook (set on the taskbar's thread, removed when the cursor leaves the tops)
+    swallows the press and the release there and replays the click with `SendInput` on the button
+    straight below, then puts the cursor back. The replay carries a marker in `dwExtraInfo` so the
+    hook lets it through. Pressing on a top and releasing elsewhere does nothing, like a button.
+  - When a window preview closes, XAML replays the last pointer move it saw, at that old position,
+    though the cursor may be far away (the message position says where it really is). Vitrail used to
+    re-measure the root's screen position from every move, and that replay made the cursor look like
+    it was still on the bar, so the icons stayed magnified. Now the root's offset in the taskbar window
+    is measured once, the window's corner gives the rest, and moves whose XAML and message positions
+    disagree are ignored.
+  - Testing note: after an Explorer restart the desktop (`Progman`) is the foreground window, and an
+    auto-hide taskbar never hides while the desktop is in front. Bring another window to the front
+    before testing auto-hide.
 
 ## 5. Proposed milestones (after the choice)
 

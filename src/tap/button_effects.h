@@ -102,7 +102,25 @@ class ButtonEffects {
   void OnFrame();
   void LayoutDock();
   void LoadNextIcon();
-  void CheckPointerLeft();
+  // Where the real cursor is, in XAML root coordinates of the taskbar (false if unknown).
+  bool CursorInRoot(float& x, float& y) const;
+  // Follows the real cursor: on the bar, on the part of an enlarged icon above it, or gone.
+  void CheckPointer();
+  void SetOverlayInput(bool on);
+  void CloseTooltips();
+  float PopTopAt(float x) const;    // top of the enlarged icon at root x (negative: above the bar)
+  bool OnIconTop(float x, float y) const;   // root point on the part of an enlarged icon above the bar
+  bool ScreenToRoot(POINT p, float& x, float& y) const;
+  // Clicks on the enlarged tops, above the bar. They can't be left to the overlay window: while a
+  // window preview is open, Windows covers the space between the bar and the preview with an
+  // invisible window of its own that takes them. So, only while the pointer is on the tops, a
+  // low-level mouse hook takes the button presses there and replays them on the button below.
+  static LRESULT CALLBACK ClickHook(int code, WPARAM wp, LPARAM lp);
+  bool OnHookButton(POINT p, DWORD down, DWORD up, bool isDown);
+  void UpdateClickHook();
+  void ForwardClick(POINT p, DWORD down, DWORD up);  // replay a click from above the bar on the bar
+  bool BarMoved() const;            // the taskbar started sliding (auto-hide) since magnify began
+  bool BarShown() const;            // the taskbar is fully on its monitor (not hidden or sliding)
   float ScaleAt(float distance) const;
   float SpreadAt(float distance) const;
 
@@ -128,8 +146,20 @@ class ButtonEffects {
   bool framing_ = false;
   std::chrono::steady_clock::time_point lastFrame_{};
   wux::DispatcherTimer iconTimer_{nullptr};
-  // While magnifying: notices a pointer that left without an exit event (or a bar that auto-hid).
-  wux::DispatcherTimer leaveTimer_{nullptr};
+  // While magnifying: follows the real cursor (see CheckPointer). Every 120 ms on the bar, as a safety
+  // net for a pointer that left without an exit event; every 15 ms above it, where the taskbar sees
+  // no pointer input at all.
+  wux::DispatcherTimer pointerTimer_{nullptr};
+  HWND barWindow_ = nullptr;  // Shell_TrayWnd: the overlay's owner, and the bar's rectangle
+  RECT barRect_{};            // its rectangle when magnify began
+  bool overlayInput_ = false; // the overlay takes the pointer (it is over an enlarged icon's top)
+  bool rootCalibrated_ = false;
+  float rootOffsetX_ = 0, rootOffsetY_ = 0;  // the XAML root's origin in the taskbar window, in DIPs
+  HHOOK clickHook_ = nullptr;
+  DWORD heldDown_ = 0;        // the button pressed on a top, swallowed until it is released
+  wux::DispatcherTimer clickTimer_{nullptr};  // runs the replay after the hook has returned
+  DWORD pendingDown_ = 0, pendingUp_ = 0;
+  POINT pendingAt_{};
   std::map<std::wstring, wuxm::ImageSource> iconCache_;
   std::function<void()> spreadChanged_;
 };

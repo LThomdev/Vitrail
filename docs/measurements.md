@@ -16,6 +16,10 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-04 20:47 | M2 rerun: idle after closing the panel | 30 | 1 | 32.8 (32.8) | 0.015 | -1.4 | -0.8 | explorer 0.011% (baseline 0.498%), dwm 0.045% (baseline 0.077%) | 32.8 | PASS |
 | 2026-12-04 21:45 | Dock magnify: idle, all effects on | 60 | 1 | 30 (30) | 0.031 | -0.1 | 0.2 | explorer 0.009% (baseline 0.015%), dwm 0.075% (baseline 0.029%) | 30 | PASS |
 | 2026-12-04 21:46 | Dock magnify: idle after hover sweeps | 30 | 1 | 30 (30) | 0.063 | -3.0 | 16.6 | explorer 0.018% (baseline 0.015%), dwm 0.044% (baseline 0.029%) | 30 | PASS |
+| 2026-12-04 23:07 | Dock magnify: idle, all effects on | 60 | 1 | 20 (20) | 0.027 | 0.4 | 0.1 | explorer 0.022% (baseline 0.004%), dwm 0.051% (baseline 0.026%) | 20 | PASS |
+| 2026-12-04 23:09 | Dock magnify: idle after hover sweeps | 30 | 1 | 29.9 (29.9) | 0.029 | 66.4 | 6.4 | explorer 0.069% (baseline 0.004%), dwm 0.065% (baseline 0.026%) | 95.9 | FAIL |
+| 2026-12-04 23:11 | Dock magnify: idle, all effects on | 60 | 1 | 20 (20) | 0.026 | 0.0 | 0.0 | explorer 0.011% (baseline 0.03%), dwm 0.059% (baseline 0.081%) | 20 | PASS |
+| 2026-12-04 23:12 | Dock magnify: idle after hover sweeps | 30 | 1 | 30 (30) | 0.004 | 5.0 | 2.3 | explorer 0.007% (baseline 0.03%), dwm 0.047% (baseline 0.081%) | 35 | PASS |
 
 ## Notes
 
@@ -83,3 +87,13 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
     runs: magnify on (1.1 MB a sweep over 8 sweeps), magnify off (0.8 MB a sweep over 6), and Vitrail
     quit (0.8 MB a sweep over 6, 110.6 to 115.3 MB). That growth comes from Windows' own hover
     tooltips and thumbnails.
+- **Dock magnify with pop-out hover and clicks on the enlarged tops, measured 23:07 to 23:12.** The
+  15 ms cursor timer and the mouse hook exist only while the pointer is on the part of an icon above
+  the bar, so idle and sweep costs are unchanged: idle Vitrail 20 MB and 0.026% CPU, Explorer 0.011%,
+  dwm 0.059% (23:11). After the sweeps (23:12): Explorer +5.0 MB, dwm +2.3 MB, 35 MB of 80 MB.
+  - **The 23:09 FAIL row is a broken run.** The sweep part of the script failed in a fresh shell (a
+    .NET type it uses wasn't loaded), and between that run's baseline and its last reading Explorer
+    grew 66 MB. The rerun from a new baseline two minutes later found +5 MB. Explorer ended at 170 MB,
+    below the 205 to 213 MB a stock Explorer reaches after its delayed load (see above), so this looks
+    like that delayed load arriving late, after a baseline taken 6.5 minutes in. It did not happen
+    again in the rerun.

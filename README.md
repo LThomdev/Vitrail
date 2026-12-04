@@ -55,7 +55,12 @@ The app buttons get three changes of their own, also put back on quit and in saf
   The icons slide apart so they never overlap. The pill widens with them, and each app's highlight
   and running dot move with its icon. Everything eases in and out and follows the pointer smoothly.
   The taskbar's window is only as tall as the bar, so the enlarged icons are drawn in a click-through
-  overlay just above it: clicks and hovers still go to the taskbar underneath. While the overlay is
+  overlay just above it: clicks and hovers still go to the taskbar underneath. The part of an icon
+  that pops out above the bar counts as the icon: resting the pointer there keeps it magnified (and
+  keeps an auto-hiding taskbar up), and clicking it (left, right or middle) does what clicking the
+  button does. Windows covers that spot with an invisible window of its own whenever a window preview
+  is open, so Vitrail catches those clicks with a mouse hook that exists only while the pointer is on
+  the enlarged tops, and replays them on the button below. While the overlay is
   showing, the real icons are hidden, and the copies use the full-size icon from the shell (the
   taskbar's own are 24 px, which would look blurry at twice the size). Start and Task view mirror their
   animated icons live. Magnify only runs while the pointer is over the icons. It stops when the pointer

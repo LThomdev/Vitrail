@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <windowsx.h>
+
 #include "../shared/log.h"
 #include "icon_loader.h"
 
@@ -20,8 +22,10 @@ constexpr float kFalloff = 0.5f;
 constexpr float kSpread = 0.6f;
 // Time constants of the easing, in seconds: growing in, collapsing, and following the pointer.
 constexpr float kGrowTime = 0.07f;
-constexpr float kCollapseTime = 0.11f;
+constexpr float kCollapseTime = 0.09f;
 constexpr float kFollowTime = 0.035f;
+// Marks the input Vitrail replays (dwExtraInfo), so its own click hook lets it through.
+constexpr ULONG_PTR kReplayMark = 0x56545250;  // "VTRP"
 
 wux::FrameworkElement FindChildByName(const wux::DependencyObject& start, const wchar_t* name, int maxDepth) {
   if (!start || maxDepth < 0) return nullptr;
@@ -266,12 +270,17 @@ bool ButtonEffects::CreateOverlay() {
   overlayCanvas_ = wuxc::Canvas();
   overlayCanvas_.Width(size.Width);
   overlayCanvas_.Height(size.Height + popHeight_);
-  overlayCanvas_.IsHitTestVisible(false);
   overlayCanvas_.Opacity(0.0);  // shown only while magnifying
+  // The window is click-through except while the pointer is on the top of an enlarged icon (see
+  // CheckPointer): then it takes the pointer, so Explorer counts the pointer as still on the taskbar.
+  // Only then is the canvas hit-testable too: XAML hit-tests popups ahead of the taskbar's own
+  // content, so a hit-testable canvas over the bar would take the pointer away from the buttons.
+  // Clicks there are handled by ClickHook.
+  overlayCanvas_.IsHitTestVisible(false);
+  overlayCanvas_.Background(wuxm::SolidColorBrush(winrt::Windows::UI::Colors::Transparent()));
   overlay_ = wuxc::Primitives::Popup();
   overlay_.XamlRoot(root);
   overlay_.ShouldConstrainToRootBounds(false);
-  overlay_.IsHitTestVisible(false);
   overlay_.Child(overlayCanvas_);
   overlay_.HorizontalOffset(0);
   overlay_.VerticalOffset(-popHeight_);
@@ -291,21 +300,41 @@ bool ButtonEffects::CreateOverlay() {
   SetWindowLongPtrW(overlayWindow_, GWL_EXSTYLE,
                     GetWindowLongPtrW(overlayWindow_, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE);
   SetLayeredWindowAttributes(overlayWindow_, 0, 255, LWA_ALPHA);
+  overlayInput_ = false;
+  // The popup belongs to the taskbar's window, whose rectangle is the bar on screen (it moves when
+  // the taskbar auto-hides).
+  barWindow_ = GetWindow(overlayWindow_, GW_OWNER);
+  if (!barWindow_) barWindow_ = FindWindowW(L"Shell_TrayWnd", nullptr);
 
   iconTimer_ = wux::DispatcherTimer();
   iconTimer_.Interval(std::chrono::milliseconds(40));
   iconTimer_.Tick([this](const auto&, const auto&) { LoadNextIcon(); });
-  leaveTimer_ = wux::DispatcherTimer();
-  leaveTimer_.Interval(std::chrono::milliseconds(120));
-  leaveTimer_.Tick([this](const auto&, const auto&) { CheckPointerLeft(); });
+  pointerTimer_ = wux::DispatcherTimer();
+  pointerTimer_.Interval(std::chrono::milliseconds(120));
+  pointerTimer_.Tick([this](const auto&, const auto&) { CheckPointer(); });
+  clickTimer_ = wux::DispatcherTimer();
+  clickTimer_.Interval(std::chrono::milliseconds(1));
+  clickTimer_.Tick([this](const auto&, const auto&) {
+    clickTimer_.Stop();
+    const DWORD down = pendingDown_, up = pendingUp_;
+    pendingDown_ = pendingUp_ = 0;
+    if (down) ForwardClick(pendingAt_, down, up);
+    UpdateClickHook();
+  });
   return true;
 }
 
 void ButtonEffects::DestroyOverlay() {
   if (iconTimer_) iconTimer_.Stop();
   iconTimer_ = nullptr;
-  if (leaveTimer_) leaveTimer_.Stop();
-  leaveTimer_ = nullptr;
+  if (pointerTimer_) pointerTimer_.Stop();
+  pointerTimer_ = nullptr;
+  if (clickTimer_) clickTimer_.Stop();
+  clickTimer_ = nullptr;
+  barWindow_ = nullptr;
+  overlayInput_ = false;
+  heldDown_ = pendingDown_ = pendingUp_ = 0;
+  UpdateClickHook();  // off
   if (overlay_) {
     try {
       overlay_.IsOpen(false);
@@ -416,18 +445,230 @@ void ButtonEffects::LoadNextIcon() {
   iconTimer_.Stop();
 }
 
-// The bar's part of the overlay window is the taskbar itself (the window moves with it, also when it
-// auto-hides). A cursor outside it means the pointer left, whether or not XAML said so.
-void ButtonEffects::CheckPointerLeft() {
-  if (!dockActive_ || !overlayWindow_ || target_ <= 0) return;
+bool ButtonEffects::CursorInRoot(float& x, float& y) const {
   POINT cursor{};
-  RECT rc{};
-  if (!GetCursorPos(&cursor) || !GetWindowRect(overlayWindow_, &rc)) return;
+  return GetCursorPos(&cursor) && ScreenToRoot(cursor, x, y);
+}
+
+bool ButtonEffects::ScreenToRoot(POINT p, float& x, float& y) const {
+  // The root's place on screen: the taskbar window's corner, plus the offset measured from the first
+  // pointer event (see OnPointer). Known whenever magnify is on, since it only starts from one.
+  if (!rootCalibrated_ || !repeater_ || !barWindow_) return false;
+  RECT bar{};
+  if (!GetWindowRect(barWindow_, &bar)) return false;
   const double scale = repeater_.XamlRoot() ? repeater_.XamlRoot().RasterizationScale() : 1.0;
-  const LONG barTop = rc.top + static_cast<LONG>(std::lround(popHeight_ * scale));
-  if (cursor.x >= rc.left && cursor.x < rc.right && cursor.y >= barTop && cursor.y < rc.bottom) return;
-  target_ = 0;
-  StartFrames();
+  x = static_cast<float>((p.x - bar.left) / scale) - rootOffsetX_;
+  y = static_cast<float>((p.y - bar.top) / scale) - rootOffsetY_;
+  return true;
+}
+
+bool ButtonEffects::OnIconTop(float x, float y) const {
+  return dockActive_ && target_ > 0 && y < 0 && y >= PopTopAt(x) && x >= MapX(rowLeft_) && x <= MapX(rowRight_);
+}
+
+bool ButtonEffects::BarMoved() const {
+  RECT now{};
+  if (!barWindow_ || !GetWindowRect(barWindow_, &now)) return false;
+  return std::abs(now.top - barRect_.top) > 1 || std::abs(now.left - barRect_.left) > 1;
+}
+
+bool ButtonEffects::BarShown() const {
+  RECT bar{};
+  if (!barWindow_ || !GetWindowRect(barWindow_, &bar)) return true;
+  MONITORINFO monitor{sizeof(monitor)};
+  if (!GetMonitorInfoW(MonitorFromWindow(barWindow_, MONITOR_DEFAULTTONEAREST), &monitor)) return true;
+  const RECT& m = monitor.rcMonitor;
+  return bar.left >= m.left && bar.top >= m.top && bar.right <= m.right && bar.bottom <= m.bottom;
+}
+
+// Top edge of the enlarged icons at root x: the outline the magnified row draws, gaps included, so
+// the pointer can glide along the tops of the icons. Negative values are above the bar.
+float ButtonEffects::PopTopAt(float x) const {
+  for (const auto& b : buttons_) {
+    if (b.baseSize > 0) return b.baseBottom - b.baseSize * ScaleAt(x - smoothX_) - 2.0f;
+  }
+  return 0;
+}
+
+// A click on the top of an enlarged icon, above the bar: replay it on the real button straight below,
+// so it does exactly what clicking the taskbar does (switch to the app, its menu, a new window).
+// The pointer goes into the bar for the click and comes straight back, in one batch of input.
+void ButtonEffects::ForwardClick(POINT p, DWORD down, DWORD up) {
+  if (!rootCalibrated_) return;
+  float iconTop = 12.0f;  // where the real icons' tops are on the bar
+  for (const auto& b : buttons_) {
+    if (b.baseSize > 0) {
+      iconTop = b.baseBottom - b.baseSize;
+      break;
+    }
+  }
+  const double scale = repeater_.XamlRoot() ? repeater_.XamlRoot().RasterizationScale() : 1.0;
+  RECT bar{};
+  GetWindowRect(barWindow_, &bar);
+  const LONG barY = bar.top + static_cast<LONG>(std::lround((rootOffsetY_ + iconTop + 2.0f) * scale));
+  SetOverlayInput(false);  // the replayed click must reach the taskbar
+
+  const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int vw = std::max(2, GetSystemMetrics(SM_CXVIRTUALSCREEN)), vh = std::max(2, GetSystemMetrics(SM_CYVIRTUALSCREEN));
+  auto at = [&](LONG x, LONG y, DWORD flags) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = MulDiv(x - vx, 65535, vw - 1);
+    in.mi.dy = MulDiv(y - vy, 65535, vh - 1);
+    in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | flags;
+    in.mi.dwExtraInfo = kReplayMark;
+    return in;
+  };
+  INPUT inputs[] = {at(p.x, barY, 0), at(p.x, barY, down), at(p.x, barY, up), at(p.x, p.y, 0)};
+  if (SendInput(4, inputs, sizeof(INPUT)) != 4) Log(L"Magnify: a click above the bar could not be passed on.");
+}
+
+namespace {
+ButtonEffects* g_hookOwner = nullptr;
+}
+
+LRESULT CALLBACK ButtonEffects::ClickHook(int code, WPARAM wp, LPARAM lp) {
+  // Runs on the taskbar's thread (the one that set the hook), between its messages.
+  if (code == HC_ACTION && g_hookOwner) {
+    const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
+    DWORD down = 0, up = 0;
+    bool isDown = false;
+    switch (wp) {
+      case WM_LBUTTONDOWN: isDown = true; [[fallthrough]];
+      case WM_LBUTTONUP: down = MOUSEEVENTF_LEFTDOWN, up = MOUSEEVENTF_LEFTUP; break;
+      case WM_RBUTTONDOWN: isDown = true; [[fallthrough]];
+      case WM_RBUTTONUP: down = MOUSEEVENTF_RIGHTDOWN, up = MOUSEEVENTF_RIGHTUP; break;
+      case WM_MBUTTONDOWN: isDown = true; [[fallthrough]];
+      case WM_MBUTTONUP: down = MOUSEEVENTF_MIDDLEDOWN, up = MOUSEEVENTF_MIDDLEUP; break;
+      default: break;
+    }
+    // The replay goes through untouched.
+    if (down && info->dwExtraInfo != kReplayMark) {
+      try {
+        if (g_hookOwner->OnHookButton(info->pt, down, up, isDown)) return 1;
+      } catch (...) {
+      }
+    }
+  }
+  return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// True when the hook should swallow this button event. A press on a top is held back; its release
+// replays the click on the bar if the pointer is still on a top, and is dropped otherwise (like
+// pressing a button and sliding off it).
+bool ButtonEffects::OnHookButton(POINT p, DWORD down, DWORD up, bool isDown) {
+  float x = 0, y = 0;
+  const bool onTop = ScreenToRoot(p, x, y) && OnIconTop(x, y);
+  if (isDown) {
+    if (heldDown_ || !onTop) return false;
+    heldDown_ = down;
+    return true;
+  }
+  if (heldDown_ != down) return false;
+  heldDown_ = 0;
+  if (onTop) {
+    pendingDown_ = down;
+    pendingUp_ = up;
+    pendingAt_ = p;
+  }
+  if (clickTimer_) clickTimer_.Start();  // replay (and unhook if the pointer has left) after returning
+  return true;
+}
+
+// The hook is on only while the pointer is on the tops, or a press there awaits its release.
+void ButtonEffects::UpdateClickHook() {
+  const bool want = overlayWindow_ && (overlayInput_ || heldDown_);
+  if (want && !clickHook_ && !g_hookOwner) {
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&ClickHook), &module);
+    clickHook_ = SetWindowsHookExW(WH_MOUSE_LL, &ClickHook, module, 0);
+    if (clickHook_) {
+      g_hookOwner = this;
+    } else {
+      Log(L"Magnify: clicks above the bar can't be caught (error %lu).", GetLastError());
+    }
+  } else if (!want && clickHook_) {
+    UnhookWindowsHookEx(clickHook_);
+    clickHook_ = nullptr;
+    if (g_hookOwner == this) g_hookOwner = nullptr;
+    heldDown_ = 0;
+  }
+}
+
+void ButtonEffects::SetOverlayInput(bool on) {
+  if (!overlayWindow_ || on == overlayInput_) return;
+  overlayInput_ = on;
+  if (overlayCanvas_) overlayCanvas_.IsHitTestVisible(on);
+  const LONG_PTR style = GetWindowLongPtrW(overlayWindow_, GWL_EXSTYLE);
+  SetWindowLongPtrW(overlayWindow_, GWL_EXSTYLE, on ? (style & ~WS_EX_TRANSPARENT) : (style | WS_EX_TRANSPARENT));
+  if (pointerTimer_) {
+    // A new interval only counts from the next start.
+    const bool running = pointerTimer_.IsEnabled();
+    pointerTimer_.Stop();
+    pointerTimer_.Interval(std::chrono::milliseconds(on ? 15 : 120));
+    if (running) pointerTimer_.Start();
+  }
+  UpdateClickHook();
+  Log(L"Magnify: pointer %s the top of the icons.", on ? L"on" : L"off");
+}
+
+// The pointer went from the bar onto the overlay and from there off the taskbar, so the button it
+// left never heard that it left: its tooltip would stay up for seconds, and with it an auto-hiding
+// taskbar. Close the taskbar's open tooltips (only tooltips: menus and flyouts stay).
+void ButtonEffects::CloseTooltips() {
+  const auto root = repeater_ ? repeater_.XamlRoot() : nullptr;
+  if (!root) return;
+  for (const auto& popup : wuxm::VisualTreeHelper::GetOpenPopupsForXamlRoot(root)) {
+    if (popup == overlay_) continue;
+    if (const auto tip = popup.Child().try_as<wuxc::ToolTip>()) tip.IsOpen(false);
+  }
+}
+
+// The taskbar reports pointer moves only while the pointer is on the bar, and its exit event carries
+// the last position inside it. So the real cursor decides:
+//   * on the bar, over the icons: the taskbar's own pointer events drive the magnify;
+//   * on the top of an enlarged icon (above the bar): the overlay takes the pointer, so the taskbar
+//     stays up (Explorer counts its own popups as part of it) and the click goes to that app; the
+//     magnify follows the cursor from here;
+//   * anywhere else: the icons collapse.
+// When the taskbar starts sliding away (auto-hide), the magnify switches off at once instead.
+void ButtonEffects::CheckPointer() {
+  if (!dockActive_ || !overlayCanvas_) return;
+  if (BarMoved()) {
+    DeactivateDock();
+    StopFrames();
+    return;
+  }
+  float x = 0, y = 0;
+  if (!CursorInRoot(x, y)) return;
+  const float height = repeater_.XamlRoot() ? static_cast<float>(repeater_.XamlRoot().Size().Height) : 48.0f;
+  const bool onBar = y >= 0 && y < height;
+  if (onBar && x >= rowLeft_ && x <= rowRight_) {
+    SetOverlayInput(false);
+    return;
+  }
+  if (OnIconTop(x, y)) {
+    SetOverlayInput(true);
+    if (std::fabs(x - pointerX_) > 0.01f) {
+      pointerX_ = x;
+      StartFrames();
+    }
+    return;
+  }
+  const bool wasOnTop = overlayInput_;
+  SetOverlayInput(false);
+  if (wasOnTop) {
+    try {
+      CloseTooltips();
+    } catch (...) {
+    }
+  }
+  if (target_ > 0) {
+    Log(L"Magnify: pointer left at %.0f, %.0f (icon top there %.0f).", x, y, PopTopAt(x));
+    target_ = 0;
+    StartFrames();
+  }
 }
 
 void ButtonEffects::MeasureBase() {
@@ -491,17 +732,45 @@ void ButtonEffects::OnPointer(const wuxi::PointerRoutedEventArgs& e, bool leavin
   // has really left the taskbar collapses the icons.
   const bool outside = p.X < 0 || p.Y < 0 || p.X > repeater_.ActualWidth() || p.Y > repeater_.ActualHeight();
   if (leaving) {
-    if (outside) {
+    // Its position is the last one inside the taskbar: ask where the cursor really is.
+    if (dockActive_) {
+      CheckPointer();
+    } else if (outside) {
       target_ = 0;
-      StartFrames();
     }
     return;
   }
   const auto origin = repeater_.TransformToVisual(nullptr).TransformPoint({0, 0});
   pointerX_ = p.X + origin.X;
+  const float pointerY = p.Y + origin.Y;
+  if (!barWindow_) return;
+  const DWORD pos = GetMessagePos();
+  POINT at{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
+  // Where the XAML root sits in the taskbar window, measured once: the message's screen position
+  // against the event's root position. The window's own corner gives the rest, live.
+  if (!rootCalibrated_) {
+    RECT bar{};
+    GetWindowRect(barWindow_, &bar);
+    const double scale = repeater_.XamlRoot() ? repeater_.XamlRoot().RasterizationScale() : 1.0;
+    rootOffsetX_ = static_cast<float>((at.x - bar.left) / scale) - pointerX_;
+    rootOffsetY_ = static_cast<float>((at.y - bar.top) / scale) - pointerY;
+    rootCalibrated_ = true;
+    Log(L"Magnify: the taskbar's XAML root is at %.1f, %.1f in its window (window at %ld, %ld).", rootOffsetX_,
+        rootOffsetY_, bar.left, bar.top);
+  }
+  // When a window preview closes, XAML replays the last pointer move it saw, at that old position,
+  // though the cursor may be far away by now (the message says where it really is). Trust only
+  // moves where the two agree.
+  float mx = 0, my = 0;
+  if (ScreenToRoot(at, mx, my) && (std::fabs(mx - pointerX_) > 6.0f || std::fabs(my - pointerY) > 6.0f)) {
+    if (dockActive_) CheckPointer();
+    return;
+  }
   if (rowRight_ <= rowLeft_) MeasureBase();
   // Magnify only over the icons themselves, not the empty parts of the taskbar.
   target_ = (!outside && pointerX_ >= rowLeft_ && pointerX_ <= rowRight_) ? 1.0f : 0.0f;
+  // An auto-hiding taskbar that is still sliding into view: wait until it is all there.
+  if (target_ > 0 && !dockActive_ && !BarShown()) return;
   if (target_ > 0 && !dockActive_) {
     smoothX_ = pointerX_;
     ActivateDock();
@@ -515,7 +784,8 @@ void ButtonEffects::ActivateDock() {
   amount_ = std::max(amount_, 0.0f);
   LayoutDock();  // place the copies exactly over the real icons before they swap
   overlayCanvas_.Opacity(1.0);
-  if (leaveTimer_) leaveTimer_.Start();
+  if (barWindow_) GetWindowRect(barWindow_, &barRect_);
+  if (pointerTimer_) pointerTimer_.Start();
   for (auto& b : buttons_) {
     if (b.overlay && b.icon && !b.iconHidden && b.baseSize > 0) {
       if (!b.hiRes) {
@@ -532,7 +802,8 @@ void ButtonEffects::DeactivateDock() {
   if (!dockActive_) return;
   dockActive_ = false;
   amount_ = 0;
-  if (leaveTimer_) leaveTimer_.Stop();
+  SetOverlayInput(false);
+  if (pointerTimer_) pointerTimer_.Stop();
   if (overlayCanvas_) overlayCanvas_.Opacity(0.0);
   for (auto& b : buttons_) {
     try {
@@ -577,6 +848,11 @@ void ButtonEffects::OnFrame() {
     smoothX_ = pointerX_;
   }
   if (!dockActive_) {
+    StopFrames();
+    return;
+  }
+  if (BarMoved()) {  // the taskbar is sliding away: switch off at once rather than ride along
+    DeactivateDock();
     StopFrames();
     return;
   }
