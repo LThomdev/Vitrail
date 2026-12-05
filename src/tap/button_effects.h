@@ -108,6 +108,9 @@ class ButtonEffects {
   // Follows the real cursor: on the bar, on the part of an enlarged icon above it, or gone.
   void CheckPointer();
   void SetOverlayInput(bool on);
+  // Puts the overlay window back above the taskbar's window if Explorer has raised the taskbar over
+  // it (it does that when apps close, for example); the enlarged icons would draw under the glass.
+  void KeepOverlayOnTop();
   void CloseTooltips();
   float PopTopAt(float x) const;    // top of the enlarged icon at root x (negative: above the bar)
   bool OnIconTop(float x, float y) const;   // root point on the part of an enlarged icon above the bar
@@ -145,6 +148,7 @@ class ButtonEffects {
   wuxc::Primitives::Popup overlay_{nullptr};
   wuxc::Canvas overlayCanvas_{nullptr};
   HWND overlayWindow_ = nullptr;
+  bool loggedRaise_ = false;
   bool dockActive_ = false;
   float pointerX_ = 0, smoothX_ = 0;
   float amount_ = 0, target_ = 0;

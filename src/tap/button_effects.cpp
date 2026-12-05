@@ -333,7 +333,10 @@ bool ButtonEffects::CreateOverlay() {
   iconTimer_.Tick([this](const auto&, const auto&) { LoadNextIcon(); });
   pointerTimer_ = wux::DispatcherTimer();
   pointerTimer_.Interval(std::chrono::milliseconds(120));
-  pointerTimer_.Tick([this](const auto&, const auto&) { CheckPointer(); });
+  pointerTimer_.Tick([this](const auto&, const auto&) {
+    KeepOverlayOnTop();
+    CheckPointer();
+  });
   clickTimer_ = wux::DispatcherTimer();
   clickTimer_.Interval(std::chrono::milliseconds(1));
   clickTimer_.Tick([this](const auto&, const auto&) {
@@ -831,6 +834,7 @@ void ButtonEffects::ActivateDock() {
   dockActive_ = true;
   amount_ = std::max(amount_, 0.0f);
   LayoutDock();  // place the copies exactly over the real icons before they swap
+  KeepOverlayOnTop();
   overlayCanvas_.Opacity(1.0);
   if (barWindow_) GetWindowRect(barWindow_, &barRect_);
   if (pointerTimer_) pointerTimer_.Start();
@@ -842,6 +846,24 @@ void ButtonEffects::ActivateDock() {
       b.iconOpacity = b.icon.Opacity();
       b.icon.Opacity(0.0);
       b.iconHidden = true;
+    }
+  }
+}
+
+void ButtonEffects::KeepOverlayOnTop() {
+  if (!overlayWindow_ || !barWindow_) return;
+  // Walk up from the overlay through the windows above it. The topmost band is short, so this stops
+  // after a few steps; give up after 64 rather than walk the whole desktop.
+  int steps = 0;
+  for (HWND w = GetWindow(overlayWindow_, GW_HWNDPREV); w && steps < 64; w = GetWindow(w, GW_HWNDPREV), ++steps) {
+    if (w == barWindow_) {
+      SetWindowPos(overlayWindow_, HWND_TOPMOST, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+      if (!loggedRaise_) {
+        Log(L"Magnify: the taskbar had come above the overlay window; put the overlay back on top.");
+        loggedRaise_ = true;
+      }
+      return;
     }
   }
 }

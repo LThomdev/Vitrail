@@ -220,6 +220,11 @@ process list is only queried while its panel is open.
   becomes its own topmost window (`Xaml_WindowedPopupClass`), rendered by Explorer's compositor in
   step with the taskbar, and it can sit above the bar. It moves with the taskbar, including when it
   auto-hides.
+- **The overlay can end up under the bar:** the popup window and `Shell_TrayWnd` are both topmost,
+  and Explorer sometimes brings the taskbar back to the top of the topmost band (seen after closing
+  apps; not reproduced on demand). The enlarged icons then draw under the glass, dimmed, with Start
+  and Task view missing. Vitrail checks the order when a magnify starts and on its 120 ms pointer
+  check, and puts the overlay back on top (`SetWindowPos(HWND_TOPMOST)`, logged once).
 - **Click-through:** an `HTTRANSPARENT` hit test on the popup window does not let the pointer through
   to the taskbar. `WS_EX_TRANSPARENT | WS_EX_LAYERED` (with the layered alpha set to 255) does.
 - **Full-size icons:** the taskbar's own icon bitmaps are 24 px. The button's automation ID carries the
