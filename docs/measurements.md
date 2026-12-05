@@ -22,6 +22,8 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-04 23:12 | Dock magnify: idle after hover sweeps | 30 | 1 | 30 (30) | 0.004 | 5.0 | 2.3 | explorer 0.007% (baseline 0.03%), dwm 0.047% (baseline 0.081%) | 35 | PASS |
 | 2026-12-05 01:50 | Dock magnify: idle, all effects on | 60 | 1 | 20 (20) | 0.024 | 0.3 | 0 | explorer 0.035% (baseline 0.011%), dwm 0.052% (baseline 0.056%) | 20 | PASS |
 | 2026-12-05 01:52 | Dock magnify: idle after hover sweeps | 30 | 1 | 30.1 (30.1) | 0.018 | 6.4 | 3.1 | explorer 0.051% (baseline 0.011%), dwm 0.124% (baseline 0.056%) | 36.1 | PASS |
+| 2026-12-05 02:32 | Settings window (closed), idle | 60 | 1 | 20.1 (20.1) | 0.029 | 24.8 | 6.2 | explorer 0.055% (baseline 0.011%), dwm 0.072% (baseline 0.056%) | 45.1 | PASS |
+| 2026-12-05 02:34 | Settings window open, idle | 60 | 2 | 57.8 (57.9) | 0.035 | 24.4 | 6.7 | explorer 0.033% (baseline 0.011%), dwm 0.127% (baseline 0.056%) | 81.9 | FAIL |
 
 ## Notes
 
@@ -99,3 +101,12 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
     below the 205 to 213 MB a stock Explorer reaches after its delayed load (see above), so this looks
     like that delayed load arriving late, after a baseline taken 6.5 minutes in. It did not happen
     again in the rerun.
+- **Settings window and the new glass options (outline, rim colour, accent and light tints), measured
+  2026-12-05 02:3x.** Window closed: Vitrail 20.1 MB and 0.029% CPU, Explorer +24.8 MB (the tap,
+  as before), dwm +6.2 MB: 45 MB of 80 MB, PASS. The theme and accent listener adds no timer; it
+  only acts on Windows' broadcast.
+  - **Window open: 81.9 MB of 80 MB, FAIL by 2 MB.** The settings process (`Vitrail.exe
+    --settings`) uses 37.8 MB of private working set (56 MB private bytes), idle at 0% CPU. Most of that is
+    the system XAML framework that any XAML Islands window loads (not measured separately). Dropping the acrylic preview changed nothing (38.0 MB). The colour
+    pickers are only created when their flyout first opens: one open picker adds about 3 MB. The
+    process exits when the window closes, so the overrun lasts only while the window is open.

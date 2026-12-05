@@ -17,6 +17,8 @@ inline constexpr wchar_t kAppName[] = L"Vitrail";
 inline constexpr wchar_t kAppVersion[] = L"0.1.0";
 inline constexpr wchar_t kMainWindowClass[] = L"Vitrail.Host";
 inline constexpr wchar_t kInstanceMutex[] = L"Local\\Vitrail.SingleInstance";
+// The settings window (Vitrail.exe --settings), its own process while it is open.
+inline constexpr wchar_t kSettingsWindowClass[] = L"Vitrail.Settings";
 
 // Private messages handled by the host window.
 inline constexpr UINT WM_VITRAIL_TRAY = WM_APP + 1;     // tray icon callback
@@ -30,6 +32,7 @@ enum class RemoteCommand : WPARAM {
   ShellOn = 5,         // leave session safe mode and restyle the shell (Vitrail.exe --shell-on)
   DumpTree = 6,        // write the taskbar's visual tree to tap-tree.txt (Vitrail.exe --dump-tree)
   RestartExplorer = 7, // restart Explorer and restyle it (Vitrail.exe --restart-explorer)
+  SettingsChanged = 8, // the settings window saved settings.ini: apply now, without waiting
 };
 
 }  // namespace vitrail

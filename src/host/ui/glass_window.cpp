@@ -213,9 +213,10 @@ void GlassWindow::Draw() {
   // Rim light: a 1 px edge that is brightest at the top, like the taskbar pills.
   const float rim = glass_.rimLight / 100.0f;
   if (rim > 0) {
-    const D2D1_GRADIENT_STOP stops[] = {{0.0f, D2D1::ColorF(0xFFFFFF, rim)},
-                                        {0.45f, D2D1::ColorF(0xFFFFFF, rim * 0.25f)},
-                                        {1.0f, D2D1::ColorF(0xFFFFFF, rim * 0.12f)}};
+    const UINT32 rgb = glass_.rimColor & 0xFFFFFF;
+    const D2D1_GRADIENT_STOP stops[] = {{0.0f, D2D1::ColorF(rgb, rim)},
+                                        {0.45f, D2D1::ColorF(rgb, rim * 0.25f)},
+                                        {1.0f, D2D1::ColorF(rgb, rim * 0.12f)}};
     winrt::com_ptr<ID2D1GradientStopCollection> collection;
     dc->CreateGradientStopCollection(stops, 3, collection.put());
     winrt::com_ptr<ID2D1LinearGradientBrush> gradient;
@@ -223,6 +224,15 @@ void GlassWindow::Draw() {
                                   gradient.put());
     const D2D1_ROUNDED_RECT edge{D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), radius - 0.5f, radius - 0.5f};
     dc->DrawRoundedRectangle(edge, gradient.get(), 1.0f / scale_);
+  }
+  // Outline, the same as on the taskbar pills: inside the shape, outlineWidth DIPs wide.
+  if (glass_.outlineWidth > 0) {
+    const float stroke = static_cast<float>(glass_.outlineWidth);
+    const float half = stroke / 2;
+    brush->SetColor(FromArgb(glass_.outlineColor));
+    const D2D1_ROUNDED_RECT edge{D2D1::RectF(half, half, w - half, h - half), std::max(0.0f, radius - half),
+                                 std::max(0.0f, radius - half)};
+    dc->DrawRoundedRectangle(edge, brush.get(), stroke);
   }
 
   DrawContent(dc.get(), w, h);

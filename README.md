@@ -42,10 +42,24 @@ taskbar's background rectangles (opacity 0, originals kept) and adds its own pil
 buttons. It changes nothing else, and it puts everything back on quit, on safe mode, and by itself if
 Vitrail dies.
 
-Glass settings live in `%LOCALAPPDATA%\Vitrail\settings.ini` under `[Glass]` (tray menu → Glass
-settings…) and apply as soon as the file is saved: `Blur` (acrylic, gaussian, none), `BlurAmount`,
-`Tint`, `RimLight`, `CornerRadius`, `Inset`, `Padding`, `GroupGap`, `Magnify`, `RoundHighlights`,
-`HoverHighlight`.
+Glass settings live in `%LOCALAPPDATA%\Vitrail\settings.ini` under `[Glass]`. Change them in the
+settings window (see [Settings window](#settings-window)) or edit the file (tray menu → Edit
+settings.ini). Either way they apply as soon as the file is saved:
+
+| Key | Values |
+|---|---|
+| `Blur` | `acrylic`, `gaussian`, `none` |
+| `BlurAmount` | extra blur for `gaussian` |
+| `TintSource` | `custom`, or `accent` to take the colour from Windows' accent colour (the tint's transparency is kept) |
+| `Tint` | `#AARRGGBB`, the tint over the blur (in light mode too, unless `LightTint=1`) |
+| `LightTint`, `TintLight` | `1` and a colour: a different tint while Windows is in light mode |
+| `RimLight`, `RimColor` | strength (0–100) and colour of the light along the top edge |
+| `OutlineWidth`, `OutlineColor` | an outline round each pill, 0–4 px (0 = none) |
+| `CornerRadius`, `Inset`, `Padding`, `GroupGap` | shape (`CornerRadius=-1` = fully round) |
+| `Magnify`, `RoundHighlights`, `HoverHighlight` | the app button effects below |
+
+`TintSource=accent` and `LightTint=1` follow Windows: the glass updates by itself when you switch
+light/dark mode or change the accent colour.
 
 The app buttons get three changes of their own, also put back on quit and in safe mode:
 
@@ -94,6 +108,30 @@ Things worth knowing:
   inside the Claude desktop app) has its `%LOCALAPPDATA%` writes redirected, and Explorer can't see
   them. Vitrail detects this and relaunches itself through explorer.exe. Command-line switches such as
   `--safe` are lost in that relaunch, so hold Shift instead.
+
+## Settings window
+
+Tray menu → Settings… (or starting `Vitrail.exe` again while it runs) opens a window
+with Windows' own controls, in light or dark to match Windows. Every change applies to the taskbar at
+once, and a preview at the top shows the glass over a colourful background.
+
+- **Presets:** built-ins (Vitrail default, Clear, Frosted, Smoke, Accent glow, Outlined, Solid) and
+  your own. "Save" stores the current look under a name in `%LOCALAPPDATA%\Vitrail\presets.ini`; your
+  presets show with "(yours)" and can be deleted. A preset sets the glass, colours and shape only:
+  magnify, the highlights and the monitor stay as they are.
+- **Glass, Colour, Shape, Taskbar icons, System monitor:** every key in the table above, plus the
+  monitor's `Enabled` and `Position`. Colours open a picker with a spectrum, transparency and a hex box.
+- **Startup:** Start with Windows and Start in tray, both on by default (`[General] StartWithWindows`,
+  `StartInTray`). Start with Windows adds a `Vitrail` value to
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` that points at the running `Vitrail.exe`;
+  turning it off deletes that value and nothing else. With Start in tray off, the settings window
+  opens each time Vitrail starts.
+- **Undo changes** puts back every setting as it was when the window opened. **Reset to defaults**
+  goes back to Vitrail's defaults (Undo still brings yours back). **Edit settings.ini** opens the file.
+- Only the keys you change are written; comments and other keys in `settings.ini` are kept.
+- The window is a separate process (`Vitrail.exe --settings`) that exits when you close it, so it costs
+  nothing while closed. While open it uses about 38 MB, which takes the total over the 80 MB budget by about 2 MB
+  (see [docs/measurements.md](docs/measurements.md)).
 
 ## System monitor
 

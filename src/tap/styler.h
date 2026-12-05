@@ -40,6 +40,7 @@ class TaskbarStyler {
     wuxc::Grid root{nullptr};
     wuxc::Border blur{nullptr};
     wuxc::Border tint{nullptr};
+    wuxc::Border outline{nullptr};  // only with GlassSettings::outlineWidth > 0
     wuc::SpriteVisual sprite{nullptr};
     wuc::CompositionRoundedRectangleGeometry clipGeometry{nullptr};
     wf::Rect rect{};
@@ -74,6 +75,7 @@ class TaskbarStyler {
   wuxm::Brush blurBrush_{nullptr};
   wuxm::Brush tintBrush_{nullptr};
   wuxm::Brush rimBrush_{nullptr};
+  wuxm::Brush outlineBrush_{nullptr};
   wuc::CompositionEffectFactory effectFactory_{nullptr};
 
   wux::FrameworkElement::LayoutUpdated_revoker layoutRevoker_;

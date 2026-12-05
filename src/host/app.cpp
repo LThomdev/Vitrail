@@ -12,6 +12,7 @@
 #include "icon.h"
 #include "monitor/monitor_widget.h"
 #include "settings.h"
+#include "settings_window.h"
 #include "shell.h"
 
 namespace vitrail {
@@ -21,6 +22,7 @@ constexpr UINT kTrayId = 1;
 constexpr int kKillSwitchHotkeyId = 1;
 constexpr UINT_PTR kReapplyTimer = 1;
 constexpr UINT_PTR kSettingsTimer = 2;
+constexpr UINT_PTR kThemeTimer = 3;
 
 enum MenuId : UINT {
   IDM_SAFE_MODE = 100,
@@ -29,6 +31,7 @@ enum MenuId : UINT {
   IDM_KILL_SWITCH,
   IDM_QUIT,
   IDM_RESTART_EXPLORER,
+  IDM_EDIT_INI,
 };
 
 enum class SafeReason { None, Setting, CommandLine, ShiftKey, CrashGuard };
@@ -52,6 +55,7 @@ struct LaunchOptions {
   bool shellOff = false;
   bool dumpTree = false;
   bool restartExplorer = false;
+  bool settingsWindow = false;  // --settings: run as the settings window
   DWORD injectFor = 0;  // --inject <hostPid>: run as the injection helper
 };
 
@@ -68,6 +72,7 @@ LaunchOptions ParseCommandLine() {
     else if (_wcsicmp(argv[i], L"--shell-off") == 0) opts.shellOff = true;
     else if (_wcsicmp(argv[i], L"--dump-tree") == 0) opts.dumpTree = true;
     else if (_wcsicmp(argv[i], L"--restart-explorer") == 0) opts.restartExplorer = true;
+    else if (_wcsicmp(argv[i], L"--settings") == 0) opts.settingsWindow = true;
     else if (_wcsicmp(argv[i], L"--inject") == 0 && i + 1 < argc) opts.injectFor = wcstoul(argv[++i], nullptr, 10);
   }
   LocalFree(argv);
@@ -125,6 +130,8 @@ class App {
 
   void OnSettingsFileChanged();
   void UpdateMonitor();
+  void OpenSettingsWindow();
+  void CloseSettingsWindow();
 
   std::unique_ptr<ShellStyler> styler_;
   std::unique_ptr<monitor::MonitorWidget> monitor_;
@@ -202,6 +209,9 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   }
   if (!startupNote.empty()) Notify(L"Vitrail", startupNote.c_str());
 
+  ApplyStartWithWindows(settings_.startWithWindows);
+  if (!settings_.startInTray) OpenSettingsWindow();
+
   // Watch the data folder so edits to settings.ini apply as soon as the file is saved. The wait costs
   // nothing while idle.
   HANDLE change = FindFirstChangeNotificationW(DataDir().c_str(), FALSE, FILE_NOTIFY_CHANGE_LAST_WRITE);
@@ -272,7 +282,12 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_VITRAIL_COMMAND:
       switch (static_cast<RemoteCommand>(wp)) {
         case RemoteCommand::AlreadyRunning:
-          Notify(L"Vitrail is already running", L"Use the Vitrail tray icon to change settings or quit.");
+          Log(L"A second copy was started: Vitrail is already running. Opening the settings window.");
+          OpenSettingsWindow();
+          break;
+        case RemoteCommand::SettingsChanged:
+          KillTimer(hwnd_, kSettingsTimer);
+          OnSettingsFileChanged();
           break;
         case RemoteCommand::Quit:
           Log(L"Quit requested from the command line.");
@@ -315,7 +330,26 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
       } else if (wp == kSettingsTimer) {
         KillTimer(hwnd_, kSettingsTimer);
         OnSettingsFileChanged();
+      } else if (wp == kThemeTimer) {
+        KillTimer(hwnd_, kThemeTimer);
+        // The tint can follow the light/dark mode and the accent colour: restyle with the new one.
+        const auto glass = GlassSettings::Load();
+        if (glass.lightTint || glass.tintSource == GlassSettings::TintSource::Accent) {
+          Log(L"Windows theme or accent colour changed. Applying the tint for it.");
+          if (styler_ && !safe_) styler_->Reload();
+          UpdateMonitor();
+        }
       }
+      return 0;
+
+    case WM_SETTINGCHANGE:
+      if (lp && wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0) {
+        SetTimer(hwnd_, kThemeTimer, 500, nullptr);
+      }
+      return 0;
+
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+      SetTimer(hwnd_, kThemeTimer, 500, nullptr);
       return 0;
 
     case WM_HOTKEY:
@@ -337,6 +371,9 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           break;
         }
         case IDM_GLASS_SETTINGS:
+          OpenSettingsWindow();
+          break;
+        case IDM_EDIT_INI:
           ShellExecuteW(hwnd_, L"open", DataFile(L"settings.ini").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
           break;
         case IDM_OPEN_DATA:
@@ -444,7 +481,8 @@ void App::ShowTrayMenu(POINT pt) {
   AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, title.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (safe_ ? MF_CHECKED : MF_UNCHECKED), IDM_SAFE_MODE, L"Safe mode (no shell changes)");
-  AppendMenuW(menu, MF_STRING, IDM_GLASS_SETTINGS, L"Glass settings…");
+  AppendMenuW(menu, MF_STRING, IDM_GLASS_SETTINGS, L"Settings…");
+  AppendMenuW(menu, MF_STRING, IDM_EDIT_INI, L"Edit settings.ini");
   AppendMenuW(menu, MF_STRING, IDM_OPEN_DATA, L"Open data folder");
   AppendMenuW(menu, MF_STRING, IDM_RESTART_EXPLORER, L"Restart Explorer");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -495,6 +533,37 @@ void App::OnSettingsFileChanged() {
   Log(L"settings.ini changed. Applying.");
   if (styler_ && !safe_) styler_->Reload();
   UpdateMonitor();
+  const Settings fresh = Settings::Load();
+  if (fresh.startWithWindows != settings_.startWithWindows) ApplyStartWithWindows(fresh.startWithWindows);
+  settings_.startWithWindows = fresh.startWithWindows;
+  settings_.startInTray = fresh.startInTray;
+}
+
+// The settings window is its own process (Vitrail.exe --settings), so its UI framework costs nothing
+// while it is closed. One at a time: a second request brings the open one to the front.
+void App::OpenSettingsWindow() {
+  if (HWND open = FindWindowW(kSettingsWindowClass, nullptr)) {
+    if (IsIconic(open)) ShowWindow(open, SW_RESTORE);
+    SetForegroundWindow(open);
+    return;
+  }
+  wchar_t exe[MAX_PATH] = {};
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  std::wstring command = std::wstring(L"\"") + exe + L"\" --settings";
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    Log(L"Couldn't start the settings window (error %lu).", GetLastError());
+    return;
+  }
+  AllowSetForegroundWindow(pi.dwProcessId);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+}
+
+void App::CloseSettingsWindow() {
+  if (HWND open = FindWindowW(kSettingsWindowClass, nullptr)) PostMessageW(open, WM_CLOSE, 0, 0);
 }
 
 void App::UpdateMonitor() {
@@ -597,6 +666,7 @@ void App::KillSwitch() {
     Log(L"Kill switch: the styling DLL did not answer. Restarting Explorer.");
     RestartExplorer();
   }
+  CloseSettingsWindow();
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -605,6 +675,7 @@ void App::Quit() {
   if (styler_ && !styler_->Restore(5000)) {
     Log(L"Quit: the styling DLL did not confirm the restore. It will restore itself when Vitrail exits.");
   }
+  CloseSettingsWindow();
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -614,6 +685,7 @@ int RunApp(HINSTANCE instance) {
   const LaunchOptions opts = ParseCommandLine();
 
   if (opts.injectFor != 0) return RunInjectHelper(opts.injectFor);
+  if (opts.settingsWindow) return RunSettingsWindow(instance);
 
   if (opts.quit || opts.kill || opts.shellOn || opts.shellOff || opts.dumpTree || opts.restartExplorer) {
     if (HWND running = FindWindowW(kMainWindowClass, nullptr)) {

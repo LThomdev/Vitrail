@@ -1,5 +1,6 @@
 #include "settings.h"
 
+#include "log.h"
 #include "paths.h"
 
 namespace vitrail {
@@ -25,6 +26,8 @@ void WriteUInt(const wchar_t* section, const wchar_t* key, UINT value) {
 Settings Settings::Load() {
   Settings s;
   s.safeMode = ReadUInt(L"General", L"SafeMode", 0) != 0;
+  s.startWithWindows = ReadUInt(L"General", L"StartWithWindows", 1) != 0;
+  s.startInTray = ReadUInt(L"General", L"StartInTray", 1) != 0;
 
   const UINT mods = ReadUInt(L"KillSwitch", L"Modifiers", s.killModifiers) & kAllowedModifiers;
   const UINT key = ReadUInt(L"KillSwitch", L"VirtualKey", s.killKey);
@@ -65,6 +68,31 @@ bool RecordExplorerRestart() {
   kept += std::to_wstring(now);
   WritePrivateProfileStringW(L"CrashGuard", L"Restarts", kept.c_str(), IniPath().c_str());
   return count >= kMaxRestarts;
+}
+
+void ApplyStartWithWindows(bool on) {
+  constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &key,
+                      nullptr) != ERROR_SUCCESS) {
+    return;
+  }
+  wchar_t exe[MAX_PATH] = {};
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  const std::wstring wanted = std::wstring(L"\"") + exe + L"\"";
+  wchar_t current[MAX_PATH + 8] = {};
+  DWORD size = sizeof(current) - sizeof(wchar_t);
+  const bool present =
+      RegQueryValueExW(key, kAppName, nullptr, nullptr, reinterpret_cast<BYTE*>(current), &size) == ERROR_SUCCESS;
+  if (on && (!present || _wcsicmp(current, wanted.c_str()) != 0)) {
+    RegSetValueExW(key, kAppName, 0, REG_SZ, reinterpret_cast<const BYTE*>(wanted.c_str()),
+                   static_cast<DWORD>((wanted.size() + 1) * sizeof(wchar_t)));
+    Log(L"Start with Windows: on (%s).", wanted.c_str());
+  } else if (!on && present) {
+    RegDeleteValueW(key, kAppName);
+    Log(L"Start with Windows: off.");
+  }
+  RegCloseKey(key);
 }
 
 void ResetExplorerRestarts() {

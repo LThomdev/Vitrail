@@ -74,8 +74,14 @@ Check 'kill switch hotkey registered' ($text -match 'Kill switch hotkey register
 # 2. Single instance
 Start-Process -FilePath $Exe
 Start-Sleep -Milliseconds 1500
-Check 'second copy exits, one process left' ((Get-Running).Count -eq 1)
+# The running copy answers by opening its settings window, which is a separate "Vitrail.exe --settings".
+$settings = @(Get-CimInstance Win32_Process -Filter "Name='Vitrail.exe'" | Where-Object { $_.CommandLine -match '--settings' })
+$hosts = @(Get-CimInstance Win32_Process -Filter "Name='Vitrail.exe'" | Where-Object { $_.CommandLine -notmatch '--settings' })
+Check 'second copy exits, one host left' ($hosts.Count -eq 1)
 Check 'running copy notified about second copy' ((Get-NewLog $mark) -match 'already running')
+Check 'second copy opens the settings window' ($settings.Count -eq 1)
+$settings | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 300
 
 # 3. Explorer re-creating the taskbar (simulated TaskbarCreated broadcast)
 $mark = Get-LogLength

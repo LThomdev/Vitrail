@@ -40,8 +40,10 @@ winrt::Windows::UI::Color ArgbColor(UINT32 argb) {
           static_cast<uint8_t>(argb)};
 }
 
-winrt::Windows::UI::Color White(double opacity) {
-  return {static_cast<uint8_t>(std::lround(std::clamp(opacity, 0.0, 1.0) * 255)), 255, 255, 255};
+// The RGB of `rgb` with the given opacity (0-1).
+winrt::Windows::UI::Color WithOpacity(UINT32 rgb, double opacity) {
+  return {static_cast<uint8_t>(std::lround(std::clamp(opacity, 0.0, 1.0) * 255)), static_cast<uint8_t>(rgb >> 16),
+          static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb)};
 }
 
 bool Near(float a, float b) { return std::fabs(a - b) < 0.5f; }
@@ -109,10 +111,11 @@ void TaskbarStyler::BuildBrushes() {
   for (const auto& [offset, opacity] : stops) {
     wuxm::GradientStop stop;
     stop.Offset(offset);
-    stop.Color(White(opacity));
+    stop.Color(WithOpacity(settings_.rimColor, opacity));
     rimBrush.GradientStops().Append(stop);
   }
   rimBrush_ = rimBrush;
+  outlineBrush_ = settings_.outlineWidth > 0 ? wuxm::SolidColorBrush(ArgbColor(settings_.outlineColor)) : nullptr;
 
   blurBrush_ = nullptr;
   effectFactory_ = nullptr;
@@ -159,6 +162,13 @@ TaskbarStyler::Pill TaskbarStyler::MakePill() {
 
   pill.root.Children().Append(pill.blur);
   pill.root.Children().Append(pill.tint);
+  if (outlineBrush_) {
+    pill.outline = wuxc::Border();
+    pill.outline.BorderBrush(outlineBrush_);
+    const double w = settings_.outlineWidth;
+    pill.outline.BorderThickness({w, w, w, w});
+    pill.root.Children().Append(pill.outline);
+  }
   pill.rect = {-1, -1, -1, -1};
   return pill;
 }
@@ -176,6 +186,7 @@ void TaskbarStyler::PlacePill(Pill& pill, const wf::Rect& r) {
                                                     : std::min<double>(settings_.cornerRadius, r.Height / 2.0);
   pill.blur.CornerRadius({radius, radius, radius, radius});
   pill.tint.CornerRadius({radius, radius, radius, radius});
+  if (pill.outline) pill.outline.CornerRadius({radius, radius, radius, radius});
   if (pill.sprite) {
     pill.sprite.Size({r.Width, r.Height});
     pill.clipGeometry.Size({r.Width, r.Height});

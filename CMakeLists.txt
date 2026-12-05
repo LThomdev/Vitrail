@@ -37,6 +37,7 @@ add_executable(vitrail WIN32
   src/host/app.cpp
   src/host/icon.cpp
   src/host/settings.cpp
+  src/host/settings_window.cpp
   src/host/shell.cpp
   src/host/vitrail.manifest
   src/host/monitor/monitor_settings.cpp
@@ -70,7 +71,7 @@ add_library(vitrail_tap SHARED
 set_target_properties(vitrail_tap PROPERTIES OUTPUT_NAME VitrailTap)
 target_include_directories(vitrail_tap PRIVATE "${VITRAIL_SDK_INCLUDE}/cppwinrt")
 target_compile_options(vitrail_tap PRIVATE /bigobj)
-target_link_libraries(vitrail_tap PRIVATE runtimeobject user32 ole32 oleaut32 shell32 dxguid)
+target_link_libraries(vitrail_tap PRIVATE runtimeobject user32 ole32 oleaut32 shell32 advapi32 dxguid)
 
 add_dependencies(vitrail vitrail_tap)
 

@@ -3,34 +3,35 @@
 #include <algorithm>
 #include <cwchar>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "paths.h"
 
 namespace vitrail {
 namespace {
 
-int ReadInt(const wchar_t* key, int fallback, int lo, int hi) {
-  const int v = static_cast<int>(
-      GetPrivateProfileIntW(L"Glass", key, fallback, DataFile(L"settings.ini").c_str()));
-  return std::clamp(v, lo, hi);
-}
+struct Ini {
+  const std::wstring& path;
+  const wchar_t* section;
 
-std::wstring ReadString(const wchar_t* key, const wchar_t* fallback) {
-  wchar_t buf[64] = {};
-  GetPrivateProfileStringW(L"Glass", key, fallback, buf, 64, DataFile(L"settings.ini").c_str());
-  return buf;
-}
-
-// Accepts #AARRGGBB or #RRGGBB.
-bool ParseColor(const std::wstring& text, UINT32& out) {
-  if (text.size() != 7 && text.size() != 9) return false;
-  if (text[0] != L'#') return false;
-  wchar_t* end = nullptr;
-  const unsigned long v = wcstoul(text.c_str() + 1, &end, 16);
-  if (!end || *end != L'\0') return false;
-  out = text.size() == 7 ? (0xFF000000u | static_cast<UINT32>(v)) : static_cast<UINT32>(v);
-  return true;
-}
+  int Int(const wchar_t* key, int fallback, int lo, int hi) const {
+    const int v = static_cast<int>(GetPrivateProfileIntW(section, key, fallback, path.c_str()));
+    return std::clamp(v, lo, hi);
+  }
+  std::wstring String(const wchar_t* key, const wchar_t* fallback) const {
+    wchar_t buf[64] = {};
+    GetPrivateProfileStringW(section, key, fallback, buf, 64, path.c_str());
+    return buf;
+  }
+  void Color(const wchar_t* key, UINT32& value) const {
+    GlassSettings::ParseColor(String(key, GlassSettings::FormatColor(value).c_str()), value);
+  }
+  void Put(const wchar_t* key, const std::wstring& value) const {
+    WritePrivateProfileStringW(section, key, value.c_str(), path.c_str());
+  }
+  void Put(const wchar_t* key, int value) const { Put(key, std::to_wstring(value)); }
+};
 
 constexpr char kDefaults[] =
     "; Vitrail settings. Changes are applied as soon as the file is saved.\r\n"
@@ -44,8 +45,18 @@ constexpr char kDefaults[] =
     "BlurAmount=12\r\n"
     "; Tint laid over the blur, #AARRGGBB (AA = opacity)\r\n"
     "Tint=#33101018\r\n"
-    "; Brightness of the light edge along the top of each pill, 0-100\r\n"
+    "; Tint colour from: custom (the Tint colours) or accent (the Windows accent colour, with the Tint\r\n"
+    "; opacity)\r\n"
+    "TintSource=custom\r\n"
+    "; 1 = use TintLight instead of Tint while Windows is in light mode\r\n"
+    "LightTint=0\r\n"
+    "TintLight=#40F3F3F3\r\n"
+    "; Brightness of the light edge along the top of each pill, 0-100, and its colour (#RRGGBB)\r\n"
     "RimLight=30\r\n"
+    "RimColor=#FFFFFF\r\n"
+    "; Outline around each pill: width in pixels (0 = none, up to 4) and colour (#AARRGGBB)\r\n"
+    "OutlineWidth=0\r\n"
+    "OutlineColor=#59FFFFFF\r\n"
     "; Corner radius in pixels, or -1 for fully rounded pills\r\n"
     "CornerRadius=-1\r\n"
     "; Gap above and below the pills, in pixels (the \"floating\" look)\r\n"
@@ -79,6 +90,19 @@ constexpr LaterKey kLaterKeys[] = {
     {L"HoverHighlight",
      "; Windows' lighter highlight when the pointer is over an app: 1 = shown, 0 = hidden\r\n"
      "HoverHighlight=0\r\n"},
+    {L"TintSource",
+     "; Tint colour from: custom (the Tint colours) or accent (the Windows accent colour, with the Tint\r\n"
+     "; opacity)\r\n"
+     "TintSource=custom\r\n"},
+    {L"LightTint",
+     "; 1 = use TintLight instead of Tint while Windows is in light mode\r\n"
+     "LightTint=0\r\n"
+     "TintLight=#40F3F3F3\r\n"},
+    {L"RimColor", "; Colour of the light edge (#RRGGBB)\r\nRimColor=#FFFFFF\r\n"},
+    {L"OutlineWidth",
+     "; Outline around each pill: width in pixels (0 = none, up to 4) and colour (#AARRGGBB)\r\n"
+     "OutlineWidth=0\r\n"
+     "OutlineColor=#59FFFFFF\r\n"},
 };
 
 // Adds the kLaterKeys that an existing settings.ini lacks, at the end of its [Glass] section.
@@ -119,23 +143,134 @@ void AddLaterKeys(const std::wstring& path) {
 
 }  // namespace
 
-GlassSettings GlassSettings::Load() {
+GlassSettings GlassSettings::Load() { return LoadFrom(DataFile(L"settings.ini"), L"Glass"); }
+
+GlassSettings GlassSettings::LoadFrom(const std::wstring& path, const wchar_t* section) {
+  const Ini ini{path, section};
   GlassSettings s;
-  const std::wstring blur = ReadString(L"Blur", L"acrylic");
+  const std::wstring blur = ini.String(L"Blur", L"acrylic");
   if (_wcsicmp(blur.c_str(), L"none") == 0) s.blur = Blur::None;
   else if (_wcsicmp(blur.c_str(), L"gaussian") == 0) s.blur = Blur::Gaussian;
   else s.blur = Blur::Acrylic;
-  s.blurAmount = ReadInt(L"BlurAmount", s.blurAmount, 1, 60);
-  ParseColor(ReadString(L"Tint", L"#33101018"), s.tint);
-  s.rimLight = ReadInt(L"RimLight", s.rimLight, 0, 100);
-  s.cornerRadius = ReadInt(L"CornerRadius", s.cornerRadius, -1, 64);
-  s.inset = ReadInt(L"Inset", s.inset, 0, 16);
-  s.padding = ReadInt(L"Padding", s.padding, 0, 24);
-  s.groupGap = ReadInt(L"GroupGap", s.groupGap, 0, 400);
-  s.magnify = ReadInt(L"Magnify", s.magnify, 0, 150);
-  s.roundHighlights = ReadInt(L"RoundHighlights", 1, 0, 1) != 0;
-  s.hoverHighlight = ReadInt(L"HoverHighlight", 0, 0, 1) != 0;
+  s.blurAmount = ini.Int(L"BlurAmount", s.blurAmount, 1, 60);
+  s.tintSource = _wcsicmp(ini.String(L"TintSource", L"custom").c_str(), L"accent") == 0 ? TintSource::Accent
+                                                                                       : TintSource::Custom;
+  ini.Color(L"Tint", s.tintDark);
+  s.lightTint = ini.Int(L"LightTint", 0, 0, 1) != 0;
+  ini.Color(L"TintLight", s.tintLight);
+  s.rimLight = ini.Int(L"RimLight", s.rimLight, 0, 100);
+  ini.Color(L"RimColor", s.rimColor);
+  s.rimColor |= 0xFF000000u;
+  s.outlineWidth = ini.Int(L"OutlineWidth", s.outlineWidth, 0, 4);
+  ini.Color(L"OutlineColor", s.outlineColor);
+  s.cornerRadius = ini.Int(L"CornerRadius", s.cornerRadius, -1, 64);
+  s.inset = ini.Int(L"Inset", s.inset, 0, 16);
+  s.padding = ini.Int(L"Padding", s.padding, 0, 24);
+  s.groupGap = ini.Int(L"GroupGap", s.groupGap, 0, 400);
+  s.magnify = ini.Int(L"Magnify", s.magnify, 0, 150);
+  s.roundHighlights = ini.Int(L"RoundHighlights", 1, 0, 1) != 0;
+  s.hoverHighlight = ini.Int(L"HoverHighlight", 0, 0, 1) != 0;
+  s.Resolve();
   return s;
+}
+
+namespace {
+
+// The keys as they are written, in file order. The first kLookKeys are the appearance.
+constexpr size_t kLookKeys = 14;
+std::vector<std::pair<const wchar_t*, std::wstring>> Values(const GlassSettings& g) {
+  using B = GlassSettings::Blur;
+  return {
+      {L"Blur", g.blur == B::None ? L"none" : g.blur == B::Gaussian ? L"gaussian" : L"acrylic"},
+      {L"BlurAmount", std::to_wstring(g.blurAmount)},
+      {L"Tint", GlassSettings::FormatColor(g.tintDark)},
+      {L"TintSource", g.tintSource == GlassSettings::TintSource::Accent ? L"accent" : L"custom"},
+      {L"LightTint", g.lightTint ? L"1" : L"0"},
+      {L"TintLight", GlassSettings::FormatColor(g.tintLight)},
+      {L"RimLight", std::to_wstring(g.rimLight)},
+      {L"RimColor", L"#" + GlassSettings::FormatColor(g.rimColor).substr(3)},
+      {L"OutlineWidth", std::to_wstring(g.outlineWidth)},
+      {L"OutlineColor", GlassSettings::FormatColor(g.outlineColor)},
+      {L"CornerRadius", std::to_wstring(g.cornerRadius)},
+      {L"Inset", std::to_wstring(g.inset)},
+      {L"Padding", std::to_wstring(g.padding)},
+      {L"GroupGap", std::to_wstring(g.groupGap)},
+      {L"Magnify", std::to_wstring(g.magnify)},
+      {L"RoundHighlights", g.roundHighlights ? L"1" : L"0"},
+      {L"HoverHighlight", g.hoverHighlight ? L"1" : L"0"},
+  };
+}
+
+}  // namespace
+
+void GlassSettings::SaveTo(const std::wstring& path, const wchar_t* section, const GlassSettings* previous,
+                           bool lookOnly) const {
+  const Ini ini{path, section};
+  const auto now = Values(*this);
+  const auto before = previous ? Values(*previous) : decltype(now){};
+  const size_t count = lookOnly ? kLookKeys : now.size();
+  for (size_t i = 0; i < count; ++i) {
+    if (previous && before[i].second == now[i].second) continue;
+    ini.Put(now[i].first, now[i].second);
+  }
+}
+
+void GlassSettings::TakeLook(const GlassSettings& o) {
+  blur = o.blur;
+  blurAmount = o.blurAmount;
+  tintSource = o.tintSource;
+  tintDark = o.tintDark;
+  lightTint = o.lightTint;
+  tintLight = o.tintLight;
+  rimLight = o.rimLight;
+  rimColor = o.rimColor;
+  outlineWidth = o.outlineWidth;
+  outlineColor = o.outlineColor;
+  cornerRadius = o.cornerRadius;
+  inset = o.inset;
+  padding = o.padding;
+  groupGap = o.groupGap;
+  Resolve();
+}
+
+void GlassSettings::Save() const { SaveTo(DataFile(L"settings.ini"), L"Glass"); }
+
+void GlassSettings::Resolve() {
+  const UINT32 base = lightTint && SystemLightTheme() ? tintLight : tintDark;
+  tint = tintSource == TintSource::Accent ? (base & 0xFF000000u) | (AccentColor() & 0x00FFFFFFu) : base;
+}
+
+bool GlassSettings::SystemLightTheme() {
+  DWORD value = 0, size = sizeof(value);
+  return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                      L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS &&
+         value != 0;
+}
+
+UINT32 GlassSettings::AccentColor() {
+  // DWM keeps it as 0xAABBGGRR.
+  DWORD value = 0, size = sizeof(value);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", RRF_RT_REG_DWORD,
+                   nullptr, &value, &size) != ERROR_SUCCESS) {
+    return 0xFF0078D4;  // Windows' default blue
+  }
+  return 0xFF000000u | ((value & 0xFF) << 16) | (value & 0xFF00) | ((value >> 16) & 0xFF);
+}
+
+std::wstring GlassSettings::FormatColor(UINT32 argb) {
+  wchar_t buf[16];
+  swprintf_s(buf, L"#%08X", argb);
+  return buf;
+}
+
+bool GlassSettings::ParseColor(const std::wstring& text, UINT32& out) {
+  if (text.size() != 7 && text.size() != 9) return false;
+  if (text[0] != L'#') return false;
+  wchar_t* end = nullptr;
+  const unsigned long v = wcstoul(text.c_str() + 1, &end, 16);
+  if (!end || *end != L'\0') return false;
+  out = text.size() == 7 ? (0xFF000000u | static_cast<UINT32>(v)) : static_cast<UINT32>(v);
+  return true;
 }
 
 void GlassSettings::WriteDefaultsIfMissing() {
