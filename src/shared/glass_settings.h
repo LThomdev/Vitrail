@@ -35,6 +35,7 @@ struct GlassSettings {
   int magnify = 100;              // Dock magnify: hovered icon grows by this many percent (0 = off)
   bool roundHighlights = true;    // round highlight behind buttons instead of Windows' rounded square
   bool hoverHighlight = false;    // Windows' lighter highlight while the pointer is over an app
+  bool activeHighlight = true;    // Windows' highlight behind the app whose window is in front
   bool startGlass = true;         // the same glass on the Start menu
   bool quickSettingsGlass = true; // and on Quick Settings (Win+A)
 

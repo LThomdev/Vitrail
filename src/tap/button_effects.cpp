@@ -118,13 +118,15 @@ ButtonEffects::~ButtonEffects() {
 }
 
 bool ButtonEffects::Enabled() const {
-  return settings_.magnify > 0 || settings_.roundHighlights || !settings_.hoverHighlight;
+  return settings_.magnify > 0 || settings_.roundHighlights || HidesHighlights();
 }
+
+bool ButtonEffects::HidesHighlights() const { return !settings_.hoverHighlight || !settings_.activeHighlight; }
 
 void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSettings& settings) {
   if (applied_ && repeater != repeater_) Restore();
   if (applied_ && settings.magnify == settings_.magnify && settings.roundHighlights == settings_.roundHighlights &&
-      settings.hoverHighlight == settings_.hoverHighlight) {
+      settings.hoverHighlight == settings_.hoverHighlight && settings.activeHighlight == settings_.activeHighlight) {
     Sync();  // the glass changed, not the button effects
     return;
   }
@@ -146,9 +148,10 @@ void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSett
   repeater_.AddHandler(wux::UIElement::PointerCanceledEvent(), exitedHandler_, true);
   applied_ = true;
   Sync();
-  Log(L"Button effects on: magnify %d%%%s, round highlights %s, hover highlight %s.", settings_.magnify,
-      settings_.magnify > 0 && maxScale_ == 1.0f ? L" (unavailable)" : L"", settings_.roundHighlights ? L"on" : L"off",
-      settings_.hoverHighlight ? L"on" : L"off");
+  Log(L"Button effects on: magnify %d%%%s, round highlights %s, hover highlight %s, active highlight %s.",
+      settings_.magnify, settings_.magnify > 0 && maxScale_ == 1.0f ? L" (unavailable)" : L"",
+      settings_.roundHighlights ? L"on" : L"off", settings_.hoverHighlight ? L"on" : L"off",
+      settings_.activeHighlight ? L"on" : L"off");
 }
 
 void ButtonEffects::Sync() {
@@ -212,7 +215,7 @@ void ButtonEffects::Attach(Button& b) {
       ApplyCorner(b);
     }
     // The visual state groups live on the root of the button's template.
-    if (!settings_.hoverHighlight) {
+    if (HidesHighlights()) {
       if (const auto root = wuxm::VisualTreeHelper::GetChildrenCount(b.item) > 0
                                 ? wuxm::VisualTreeHelper::GetChild(b.item, 0).try_as<wux::FrameworkElement>()
                                 : nullptr) {
@@ -271,9 +274,13 @@ void ButtonEffects::ApplyCorner(Button& b) {
 }
 
 void ButtonEffects::UpdateHighlight(Button& b) {
-  if (!b.background || settings_.hoverHighlight) return;
+  if (!b.background || !HidesHighlights()) return;
   const ButtonState s = ReadState(b.stateGroups);
-  const bool hide = s.pointerOver && !s.active && !s.pressed;
+  // A press always shows (it is the click feedback). Over the active app, a hover highlight that is on
+  // still shows.
+  const bool hideHover = !settings_.hoverHighlight && s.pointerOver && !s.active;
+  const bool hideActive = !settings_.activeHighlight && s.active && !(s.pointerOver && settings_.hoverHighlight);
+  const bool hide = !s.pressed && (hideHover || hideActive);
   if (hide == b.highlightHidden) return;
   if (hide) b.originalOpacity = b.background.Opacity();
   b.background.Opacity(hide ? 0.0 : b.originalOpacity);
@@ -417,6 +424,7 @@ void ButtonEffects::AttachDock(Button& b) {
   }
   if (dockActive_) {
     // A button that appears while magnifying joins in.
+    WidenClip(b);
     if (b.overlay) {
       b.iconOpacity = b.icon.Opacity();
       b.icon.Opacity(0.0);
@@ -442,6 +450,36 @@ void ButtonEffects::DetachDock(Button& b) {
   b.translated = false;
   b.shift = 0;
   b.hiRes = false;
+  RestoreClip(b);
+}
+
+void ButtonEffects::WidenClip(Button& b) {
+  if (b.clip || !b.item) return;
+  try {
+    const auto clip = ElementCompositionPreview::GetElementVisual(b.item).Clip().try_as<wuc::InsetClip>();
+    if (!clip) return;
+    b.clip = clip;
+    b.clipLeft = clip.LeftInset();
+    b.clipRight = clip.RightInset();
+    // Wider than any slide: neighbours move at most a few slots.
+    const float slack = -4.0f * slot_;
+    clip.LeftInset(slack);
+    clip.RightInset(slack);
+  } catch (...) {
+  }
+}
+
+void ButtonEffects::RestoreClip(Button& b) {
+  if (!b.clip) return;
+  try {
+    // Only if Explorer still uses it; a clip it has replaced is none of ours.
+    if (b.item && ElementCompositionPreview::GetElementVisual(b.item).Clip() == b.clip) {
+      b.clip.LeftInset(b.clipLeft);
+      b.clip.RightInset(b.clipRight);
+    }
+  } catch (...) {
+  }
+  b.clip = nullptr;
 }
 
 void ButtonEffects::LoadNextIcon() {
@@ -829,7 +867,10 @@ void ButtonEffects::RefreshIdentity(Button& b) {
 void ButtonEffects::ActivateDock() {
   MeasureBase();
   for (auto& b : buttons_) {
-    if (b.baseSize > 0) RefreshIdentity(b);
+    if (b.baseSize > 0) {
+      RefreshIdentity(b);
+      WidenClip(b);
+    }
   }
   dockActive_ = true;
   amount_ = std::max(amount_, 0.0f);
@@ -894,6 +935,7 @@ void ButtonEffects::DeactivateDock() {
       b.shift = 0;
     } catch (...) {
     }
+    RestoreClip(b);
   }
   if (spreadChanged_) spreadChanged_();
 }

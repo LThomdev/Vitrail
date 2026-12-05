@@ -284,6 +284,12 @@ process list is only queried while its panel is open.
   - Testing note: after an Explorer restart the desktop (`Progman`) is the foreground window, and an
     auto-hide taskbar never hides while the desktop is in front. Bring another window to the front
     before testing auto-hide.
+- **Running indicators cut off (fixed 2026-12-05):** Explorer gives each `TaskListButton`'s visual an
+  `InsetClip(0,0,0,0)`, so the highlight and `#RunningIndicator`, translated with the spread, were
+  clipped at the edge of the button's own 44 px slot. A neighbour pushed 29 px left kept only a 1 px
+  sliver of its indicator. While magnifying, Vitrail sets the clip's left and right insets to
+  −4 slots and puts Explorer's values back when the dock ends (only if Explorer still uses that
+  clip). `--dump-tree` now prints these clips (`VisualClip=`) and XAML `Clip`s.
 
 ## 4e. Findings during milestone 3 (media widget)
 

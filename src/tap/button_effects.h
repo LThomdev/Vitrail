@@ -80,9 +80,14 @@ class ButtonEffects {
     float baseCenter = 0;          // icon center x, root coordinates, before any spread
     float baseBottom = 0;          // icon bottom y, root coordinates
     float baseSize = 0;            // icon size (24)
+    // Explorer clips each button to its own slot (an InsetClip on its visual), which would cut off the
+    // highlight and running indicator as they slide with the icon. Widened sideways while magnifying.
+    wuc::InsetClip clip{nullptr};
+    float clipLeft = 0, clipRight = 0;  // Explorer's insets, put back afterwards
   };
 
   bool Enabled() const;
+  bool HidesHighlights() const;  // hover or active highlight switched off
   void Attach(Button& b);
   void Detach(Button& b);
   void ApplyCorner(Button& b);
@@ -102,6 +107,8 @@ class ButtonEffects {
   void StopFrames();
   void OnFrame();
   void LayoutDock();
+  void WidenClip(Button& b);
+  void RestoreClip(Button& b);
   void LoadNextIcon();
   // Where the real cursor is, in XAML root coordinates of the taskbar (false if unknown).
   bool CursorInRoot(float& x, float& y) const;

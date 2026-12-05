@@ -77,7 +77,24 @@ void DumpElement(const wux::DependencyObject& obj, const wux::UIElement& root, i
     out += Narrow(fe.ActualWidth()) + L"x" + Narrow(fe.ActualHeight()) + L"]";
     if (fe.Visibility() != wux::Visibility::Visible) out += L" collapsed";
     if (fe.Opacity() < 1.0) out += L" opacity=" + Narrow(fe.Opacity() * 100) + L"%";
-    if (const auto shape = obj.try_as<wuxs::Shape>()) out += L" Fill=" + BrushName(shape.Fill());
+    if (const auto clip = fe.Clip()) {
+      const auto r = clip.Rect();
+      out += L" Clip=" + Narrow(r.X) + L"," + Narrow(r.Y) + L" " + Narrow(r.Width) + L"x" + Narrow(r.Height);
+    }
+    // The composition clip Explorer puts on each app button. Only there: asking for an element's
+    // visual gives it one, and the buttons have theirs already.
+    if (fe.Name() == L"TaskListButton") {
+      try {
+        if (const auto clip = winrt::Windows::UI::Xaml::Hosting::ElementCompositionPreview::GetElementVisual(fe).Clip()) {
+          out += L" VisualClip=" + std::wstring(winrt::get_class_name(clip));
+          if (const auto inset = clip.try_as<wuc::InsetClip>()) {
+            out += L"(" + Narrow(inset.LeftInset()) + L"," + Narrow(inset.TopInset()) + L"," +
+                   Narrow(inset.RightInset()) + L"," + Narrow(inset.BottomInset()) + L")";
+          }
+        }
+      } catch (...) {
+      }
+    }    if (const auto shape = obj.try_as<wuxs::Shape>()) out += L" Fill=" + BrushName(shape.Fill());
     if (const auto border = obj.try_as<wuxc::Border>()) out += L" Background=" + BrushName(border.Background());
     if (const auto panel = obj.try_as<wuxc::Panel>()) {
       if (panel.Background()) out += L" Background=" + BrushName(panel.Background());

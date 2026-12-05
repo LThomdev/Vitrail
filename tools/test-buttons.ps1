@@ -123,9 +123,9 @@ try {
     $hiddenIcons = @((Get-Dump) | Select-String '#Icon .*opacity=0%').Count
     Check 'Icons collapse when the pointer jumps away' ($hiddenIcons -eq 0) "$hiddenIcons real icon(s) still hidden"
 
-    # Live settings: all three off removes the effects and puts Windows' corners back.
+    # Live settings: all of them off removes the effects and puts Windows' corners back.
     $t = Get-Date
-    Set-Glass 'Magnify' '0'; Set-Glass 'RoundHighlights' '0'; Set-Glass 'HoverHighlight' '1'
+    Set-Glass 'Magnify' '0'; Set-Glass 'RoundHighlights' '0'; Set-Glass 'HoverHighlight' '1'; Set-Glass 'ActiveHighlight' '1'
     Check 'Turning the effects off in settings.ini' (Wait-Tap $t 'Button effects removed' 8000)
     $corners = @(Get-AppCorners (Get-Dump))
     Check "Windows' corners are back" ($corners.Count -gt 0 -and -not ($corners | Where-Object { $_ -gt 8 })) "radii: $($corners -join ',')"
