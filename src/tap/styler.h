@@ -44,13 +44,15 @@ class TaskbarStyler {
     wuc::SpriteVisual sprite{nullptr};
     wuc::CompositionRoundedRectangleGeometry clipGeometry{nullptr};
     wf::Rect rect{};
+    bool round = false;
   };
 
   bool FindParts();
   void HideBackground(const wuxs::Shape& shape, double& original, int64_t& token);
   void BuildBrushes();
   Pill MakePill();
-  void PlacePill(Pill& pill, const wf::Rect& rect);
+  enum class Part { Apps, Widgets, Tray };
+  void PlacePill(Pill& pill, const wf::Rect& rect, Part part);
   std::vector<wf::Rect> ComputePillRects() const;
   void PlacePills();
 
@@ -71,7 +73,7 @@ class TaskbarStyler {
   wuxc::Grid host_{nullptr};
   std::vector<Pill> pills_;
   std::vector<wf::Rect> baseRects_;      // where the pills go before any Dock magnify spread
-  mutable bool lastPillIsTray_ = false;  // the last of baseRects_ is the tray's pill
+  mutable std::vector<Part> parts_;      // what each of baseRects_ holds
   mutable float widgetsEdge_ = 0;        // right edge of the Widgets button's pill (DIPs), 0 = none
   int reportedEdge_ = -2;                // last edge sent to the host, in pixels
   void ReportWidgetsEdge();

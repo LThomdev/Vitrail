@@ -55,8 +55,14 @@ settings.ini). Either way they apply as soon as the file is saved:
 | `LightTint`, `TintLight` | `1` and a colour: a different tint while Windows is in light mode |
 | `RimLight`, `RimColor` | strength (0–100) and colour of the light along the top edge |
 | `OutlineWidth`, `OutlineColor` | an outline round each pill, 0–4 px (0 = none) |
-| `CornerRadius`, `Inset`, `Padding`, `GroupGap` | shape (`CornerRadius=-1` = fully round) |
+| `PillApps`, `PillWidgets`, `PillTray`, `PillMonitor`, `PillMedia` | `1` = that part is a pill (fully rounded ends), `0` = corners of `CornerRadius`. Apps = the app buttons with Start, Widgets = the weather button, Tray = tray and clock, Monitor and Media = Vitrail's own pills |
+| `CornerRadius` | 0–32 px, for the parts that aren't pills and for the panels |
+| `Inset`, `Padding`, `GroupGap` | gap above and below, space around the icons, gap that splits groups |
 | `Magnify`, `RoundHighlights`, `HoverHighlight` | the app button effects below |
+
+Settings files from before the pill keys keep their look: `CornerRadius=-1` (round) becomes all
+pills with a 12 px radius for the panels, and a fixed radius turns every pill key off. Presets saved
+before then load the same way.
 
 `TintSource=accent` and `LightTint=1` follow Windows: the glass updates by itself when you switch
 light/dark mode or change the accent colour.

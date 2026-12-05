@@ -203,7 +203,7 @@ void GlassWindow::SetHighlight(float amount) {
 }
 
 float GlassWindow::CornerRadius(float, float heightDip) const {
-  return glass_.cornerRadius < 0 ? heightDip / 2.0f : static_cast<float>(glass_.cornerRadius);
+  return Pill() ? heightDip / 2.0f : std::min(static_cast<float>(glass_.cornerRadius), heightDip / 2.0f);
 }
 
 D2D1_COLOR_F GlassWindow::TextPrimary(float alpha) const {

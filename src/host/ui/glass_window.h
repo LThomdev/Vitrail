@@ -36,9 +36,11 @@ class GlassWindow {
   bool LightTheme() const { return lightTheme_; }
 
  protected:
-  // Corner radius in DIPs for a window of this size. Default: GlassSettings::cornerRadius, where -1
-  // means fully rounded (a pill).
+  // Corner radius in DIPs for a window of this size. Default: fully rounded if Pill(), else
+  // GlassSettings::cornerRadius.
   virtual float CornerRadius(float widthDip, float heightDip) const;
+  // Whether this window is drawn as a pill (the matching GlassSettings::pill* option).
+  virtual bool Pill() const { return true; }
   // Panels return true: with no blur available (battery saver, transparency effects off) they get a
   // solid background, as Windows' own flyouts do, so text stays readable over busy windows. Pills stay
   // see-through to match the taskbar.

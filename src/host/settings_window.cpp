@@ -191,8 +191,14 @@ std::wstring PageXaml() {
              Row(L"OutlineColor", L"Outline colour", nullptr, SwatchXaml(L"OutlineColor"))});
 
   x += Card(L"Shape",
-            {Row(nullptr, L"Fully rounded", L"Pill-shaped ends.", ToggleXaml(L"RoundToggle")),
-             Row(L"Corner", L"Corner radius", nullptr, SliderXaml(L"Corner", 0, 32)),
+            {Row(nullptr, L"App buttons as a pill", L"Fully rounded ends. Off: the corner radius below.",
+                 ToggleXaml(L"PillAppsToggle")),
+             Row(nullptr, L"Widgets button as a pill", nullptr, ToggleXaml(L"PillWidgetsToggle")),
+             Row(nullptr, L"Tray and clock as a pill", nullptr, ToggleXaml(L"PillTrayToggle")),
+             Row(nullptr, L"System monitor as a pill", nullptr, ToggleXaml(L"PillMonitorToggle")),
+             Row(nullptr, L"Media as a pill", nullptr, ToggleXaml(L"PillMediaToggle")),
+             Row(L"Corner", L"Corner radius", L"For the parts that aren't pills, and the panels.",
+                 SliderXaml(L"Corner", 0, 32)),
              Row(nullptr, L"Gap above and below", L"The floating look.", SliderXaml(L"Inset", 0, 16)),
              Row(nullptr, L"Space around the icons", nullptr, SliderXaml(L"Padding", 0, 24)),
              Row(nullptr, L"Split groups wider apart than", L"Icons further apart get separate pills.",
@@ -332,6 +338,7 @@ std::vector<Preset> BuiltInPresets() {
     g.tintLight = 0xF0F3F3F3;
     g.rimLight = 10;
     g.cornerRadius = 10;
+    g.pillApps = g.pillWidgets = g.pillTray = g.pillMonitor = g.pillMedia = false;
   });
   return list;
 }
@@ -623,12 +630,12 @@ void SettingsWindow::Wire() {
   WireSlider(L"RimLight", [this](int v) { glass_.rimLight = v; });
   WireSlider(L"OutlineWidth", [this](int v) { glass_.outlineWidth = v; });
 
-  WireToggle(L"RoundToggle", [this](bool on) {
-    glass_.cornerRadius = on ? -1 : static_cast<int>(Find<wuxc::Slider>(L"Corner").Value());
-  });
-  WireSlider(L"Corner", [this](int v) {
-    if (glass_.cornerRadius >= 0) glass_.cornerRadius = v;
-  });
+  WireToggle(L"PillAppsToggle", [this](bool on) { glass_.pillApps = on; });
+  WireToggle(L"PillWidgetsToggle", [this](bool on) { glass_.pillWidgets = on; });
+  WireToggle(L"PillTrayToggle", [this](bool on) { glass_.pillTray = on; });
+  WireToggle(L"PillMonitorToggle", [this](bool on) { glass_.pillMonitor = on; });
+  WireToggle(L"PillMediaToggle", [this](bool on) { glass_.pillMedia = on; });
+  WireSlider(L"Corner", [this](int v) { glass_.cornerRadius = v; });
   WireSlider(L"Inset", [this](int v) { glass_.inset = v; });
   WireSlider(L"Padding", [this](int v) { glass_.padding = v; });
   WireSlider(L"GroupGap", [this](int v) { glass_.groupGap = v; });
@@ -742,8 +749,12 @@ void SettingsWindow::ShowValues() {
   Find<wuxc::ToggleSwitch>(L"LightTintToggle").IsOn(glass_.lightTint);
   Find<wuxc::Slider>(L"RimLight").Value(glass_.rimLight);
   Find<wuxc::Slider>(L"OutlineWidth").Value(glass_.outlineWidth);
-  Find<wuxc::ToggleSwitch>(L"RoundToggle").IsOn(glass_.cornerRadius < 0);
-  Find<wuxc::Slider>(L"Corner").Value(glass_.cornerRadius < 0 ? 8 : glass_.cornerRadius);
+  Find<wuxc::ToggleSwitch>(L"PillAppsToggle").IsOn(glass_.pillApps);
+  Find<wuxc::ToggleSwitch>(L"PillWidgetsToggle").IsOn(glass_.pillWidgets);
+  Find<wuxc::ToggleSwitch>(L"PillTrayToggle").IsOn(glass_.pillTray);
+  Find<wuxc::ToggleSwitch>(L"PillMonitorToggle").IsOn(glass_.pillMonitor);
+  Find<wuxc::ToggleSwitch>(L"PillMediaToggle").IsOn(glass_.pillMedia);
+  Find<wuxc::Slider>(L"Corner").Value(glass_.cornerRadius);
   Find<wuxc::Slider>(L"Inset").Value(glass_.inset);
   Find<wuxc::Slider>(L"Padding").Value(glass_.padding);
   Find<wuxc::Slider>(L"GroupGap").Value(glass_.groupGap);
@@ -782,7 +793,6 @@ void SettingsWindow::Refresh() {
   Find<wuxc::TextBlock>(L"TintLabel").Text(glass_.lightTint ? L"Tint in dark mode" : L"Tint");
   Find<wuxc::TextBlock>(L"TintOpacityLabel").Text(glass_.lightTint ? L"Tint opacity in dark mode" : L"Tint opacity");
   show(L"OutlineColorRow", glass_.outlineWidth > 0);
-  Find<wuxc::Slider>(L"Corner").IsEnabled(glass_.cornerRadius >= 0);
   Find<wuxc::ComboBox>(L"MonitorPosBox").IsEnabled(other_.monitorOn);
   Find<wuxc::ToggleSwitch>(L"MonitorFoldedToggle").IsEnabled(other_.monitorOn);
 
@@ -791,7 +801,7 @@ void SettingsWindow::Refresh() {
   value(L"TintLightOpacityValue", pct(AlphaPercent(glass_.tintLight)));
   value(L"RimLightValue", pct(glass_.rimLight));
   value(L"OutlineWidthValue", glass_.outlineWidth > 0 ? px(glass_.outlineWidth) : L"Off");
-  value(L"CornerValue", glass_.cornerRadius < 0 ? L"Round" : px(glass_.cornerRadius));
+  value(L"CornerValue", px(glass_.cornerRadius));
   value(L"InsetValue", px(glass_.inset));
   value(L"PaddingValue", px(glass_.padding));
   value(L"GroupGapValue", px(glass_.groupGap));
@@ -809,7 +819,7 @@ void SettingsWindow::Refresh() {
 // as its edge, outline) over a colourful backdrop. The extra Gaussian blur is not shown.
 void SettingsWindow::UpdatePreview() {
   const double height = 44;
-  const double radius = glass_.cornerRadius < 0 ? height / 2 : std::min<double>(glass_.cornerRadius, height / 2);
+  const double radius = glass_.pillApps ? height / 2 : std::min<double>(glass_.cornerRadius, height / 2);
   const wux::CornerRadius corners{radius, radius, radius, radius};
 
   auto blur = Find<wuxc::Border>(L"PreviewBlur");
@@ -848,7 +858,7 @@ void SettingsWindow::UpdatePreview() {
   outline.CornerRadius(corners);
 
   auto icons = Find<wuxc::StackPanel>(L"PreviewIcons");
-  const double side = 12 + glass_.padding + (glass_.cornerRadius < 0 ? 6 : 0);
+  const double side = 12 + glass_.padding + (glass_.pillApps ? 6 : 0);
   icons.Margin({side, 0, side, 0});
   const auto ink = wuxm::SolidColorBrush(ToColor(GlassSettings::SystemLightTheme() ? 0xFF1A1A1A : 0xFFF5F5F5));
   for (const auto& child : icons.Children()) child.as<wuxc::FontIcon>().Foreground(ink);

@@ -22,7 +22,13 @@ struct GlassSettings {
   UINT32 rimColor = 0xFFFFFFFF;   // its colour (RGB; the alpha byte is ignored)
   int outlineWidth = 0;           // border around each pill, pixels (0 = none)
   UINT32 outlineColor = 0x59FFFFFF;  // ARGB
-  int cornerRadius = -1;          // pixels; -1 = fully rounded pill
+  int cornerRadius = 12;          // pixels (0-32), for every part that isn't a pill, and the panels
+  // Which parts are pills (fully rounded ends); the others get cornerRadius.
+  bool pillApps = true;           // the app buttons (with Start)
+  bool pillWidgets = true;        // the Widgets button
+  bool pillTray = true;           // the tray and clock
+  bool pillMonitor = true;        // Vitrail's system monitor pill
+  bool pillMedia = true;          // Vitrail's media pill
   int inset = 4;                  // gap between the pills and the top/bottom of the taskbar, pixels
   int padding = 4;                // space between the buttons and the pill edge, pixels
   int groupGap = 24;              // buttons further apart than this get separate pills, pixels

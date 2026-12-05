@@ -54,8 +54,7 @@ bool MediaPanel::Create() {
 }
 
 float MediaPanel::CornerRadius(float, float) const {
-  const int r = Glass().cornerRadius;
-  return r < 0 ? 12.0f : static_cast<float>(std::min(r, 24));
+  return static_cast<float>(std::min(Glass().cornerRadius, 24));
 }
 
 float MediaPanel::DesiredHeight() const {

@@ -24,6 +24,11 @@ struct Ini {
     GetPrivateProfileStringW(section, key, fallback, buf, 64, path.c_str());
     return buf;
   }
+  bool Has(const wchar_t* key) const {
+    wchar_t probe[8] = {};
+    GetPrivateProfileStringW(section, key, L"~", probe, 8, path.c_str());
+    return wcscmp(probe, L"~") != 0;
+  }
   void Color(const wchar_t* key, UINT32& value) const {
     GlassSettings::ParseColor(String(key, GlassSettings::FormatColor(value).c_str()), value);
   }
@@ -57,8 +62,16 @@ constexpr char kDefaults[] =
     "; Outline around each pill: width in pixels (0 = none, up to 4) and colour (#AARRGGBB)\r\n"
     "OutlineWidth=0\r\n"
     "OutlineColor=#59FFFFFF\r\n"
-    "; Corner radius in pixels, or -1 for fully rounded pills\r\n"
-    "CornerRadius=-1\r\n"
+    "; Which parts of the taskbar are pills (fully rounded ends): 1 = pill, 0 = corners of CornerRadius.\r\n"
+    "; Apps = the app buttons with Start, Widgets = the weather/Widgets button, Tray = tray and clock,\r\n"
+    "; Monitor and Media = Vitrail's own pills\r\n"
+    "PillApps=1\r\n"
+    "PillWidgets=1\r\n"
+    "PillTray=1\r\n"
+    "PillMonitor=1\r\n"
+    "PillMedia=1\r\n"
+    "; Corner radius in pixels (0-32) of the parts that aren't pills, and of the panels\r\n"
+    "CornerRadius=12\r\n"
     "; Gap above and below the pills, in pixels (the \"floating\" look)\r\n"
     "Inset=4\r\n"
     "; Space between the buttons and the pill edge, in pixels\r\n"
@@ -103,7 +116,27 @@ constexpr LaterKey kLaterKeys[] = {
      "; Outline around each pill: width in pixels (0 = none, up to 4) and colour (#AARRGGBB)\r\n"
      "OutlineWidth=0\r\n"
      "OutlineColor=#59FFFFFF\r\n"},
+    // {P} is 1, or 0 where an older file had a fixed CornerRadius (it applied to every part then).
+    {L"PillApps",
+     "; Which parts of the taskbar are pills (fully rounded ends): 1 = pill, 0 = corners of CornerRadius.\r\n"
+     "; Apps = the app buttons with Start, Widgets = the weather/Widgets button, Tray = tray and clock,\r\n"
+     "; Monitor and Media = Vitrail's own pills\r\n"
+     "PillApps={P}\r\n"
+     "PillWidgets={P}\r\n"
+     "PillTray={P}\r\n"
+     "PillMonitor={P}\r\n"
+     "PillMedia={P}\r\n"},
 };
+
+constexpr char kOldCornerComment[] = "; Corner radius in pixels, or -1 for fully rounded pills\r\n";
+constexpr char kNewCornerComment[] =
+    "; Corner radius in pixels (0-32) of the parts that aren't pills, and of the panels\r\n";
+
+void ReplaceAll(std::string& text, const std::string& from, const std::string& to) {
+  for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+    text.replace(at, from.size(), to);
+  }
+}
 
 // Adds the kLaterKeys that an existing settings.ini lacks, at the end of its [Glass] section.
 void AddLaterKeys(const std::wstring& path) {
@@ -114,6 +147,11 @@ void AddLaterKeys(const std::wstring& path) {
     if (wcscmp(probe, L"~") == 0) missing += later.lines;  // got the fallback: the key is not there
   }
   if (missing.empty()) return;
+  const bool pillsMissing = missing.find("{P}") != std::string::npos;
+  if (pillsMissing) {
+    const int corner = static_cast<int>(GetPrivateProfileIntW(L"Glass", L"CornerRadius", -1, path.c_str()));
+    ReplaceAll(missing, "{P}", corner < 0 ? "1" : "0");
+  }
   HANDLE file =
       CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE) return;
@@ -123,6 +161,10 @@ void AddLaterKeys(const std::wstring& path) {
   CloseHandle(file);
   if (!ok || read != text.size()) return;
 
+  if (pillsMissing) {  // CornerRadius no longer means "pills" at -1
+    ReplaceAll(text, kOldCornerComment, kNewCornerComment);
+    ReplaceAll(text, "CornerRadius=-1\r\n", "CornerRadius=12\r\n");
+  }
   const size_t glass = text.find("[Glass]");
   if (glass == std::string::npos) {
     text += "\r\n[Glass]\r\n" + missing;
@@ -163,7 +205,16 @@ GlassSettings GlassSettings::LoadFrom(const std::wstring& path, const wchar_t* s
   s.rimColor |= 0xFF000000u;
   s.outlineWidth = ini.Int(L"OutlineWidth", s.outlineWidth, 0, 4);
   ini.Color(L"OutlineColor", s.outlineColor);
-  s.cornerRadius = ini.Int(L"CornerRadius", s.cornerRadius, -1, 64);
+  // Before the per-part pill keys, CornerRadius=-1 meant "pills" and any other value applied to every
+  // part. Files (and presets) without the pill keys keep their look.
+  const int corner = ini.Int(L"CornerRadius", -1, -1, 64);
+  s.cornerRadius = corner < 0 ? 12 : std::min(corner, 32);
+  const int pillFallback = ini.Has(L"PillApps") || corner < 0 ? 1 : 0;
+  s.pillApps = ini.Int(L"PillApps", pillFallback, 0, 1) != 0;
+  s.pillWidgets = ini.Int(L"PillWidgets", pillFallback, 0, 1) != 0;
+  s.pillTray = ini.Int(L"PillTray", pillFallback, 0, 1) != 0;
+  s.pillMonitor = ini.Int(L"PillMonitor", pillFallback, 0, 1) != 0;
+  s.pillMedia = ini.Int(L"PillMedia", pillFallback, 0, 1) != 0;
   s.inset = ini.Int(L"Inset", s.inset, 0, 16);
   s.padding = ini.Int(L"Padding", s.padding, 0, 24);
   s.groupGap = ini.Int(L"GroupGap", s.groupGap, 0, 400);
@@ -177,7 +228,7 @@ GlassSettings GlassSettings::LoadFrom(const std::wstring& path, const wchar_t* s
 namespace {
 
 // The keys as they are written, in file order. The first kLookKeys are the appearance.
-constexpr size_t kLookKeys = 14;
+constexpr size_t kLookKeys = 19;
 std::vector<std::pair<const wchar_t*, std::wstring>> Values(const GlassSettings& g) {
   using B = GlassSettings::Blur;
   return {
@@ -192,6 +243,11 @@ std::vector<std::pair<const wchar_t*, std::wstring>> Values(const GlassSettings&
       {L"OutlineWidth", std::to_wstring(g.outlineWidth)},
       {L"OutlineColor", GlassSettings::FormatColor(g.outlineColor)},
       {L"CornerRadius", std::to_wstring(g.cornerRadius)},
+      {L"PillApps", g.pillApps ? L"1" : L"0"},
+      {L"PillWidgets", g.pillWidgets ? L"1" : L"0"},
+      {L"PillTray", g.pillTray ? L"1" : L"0"},
+      {L"PillMonitor", g.pillMonitor ? L"1" : L"0"},
+      {L"PillMedia", g.pillMedia ? L"1" : L"0"},
       {L"Inset", std::to_wstring(g.inset)},
       {L"Padding", std::to_wstring(g.padding)},
       {L"GroupGap", std::to_wstring(g.groupGap)},
@@ -227,6 +283,11 @@ void GlassSettings::TakeLook(const GlassSettings& o) {
   outlineWidth = o.outlineWidth;
   outlineColor = o.outlineColor;
   cornerRadius = o.cornerRadius;
+  pillApps = o.pillApps;
+  pillWidgets = o.pillWidgets;
+  pillTray = o.pillTray;
+  pillMonitor = o.pillMonitor;
+  pillMedia = o.pillMedia;
   inset = o.inset;
   padding = o.padding;
   groupGap = o.groupGap;

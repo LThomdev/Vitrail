@@ -77,8 +77,7 @@ float MonitorPanel::Height() {
 }
 
 float MonitorPanel::CornerRadius(float, float) const {
-  const int r = Glass().cornerRadius;
-  return r < 0 ? 12.0f : static_cast<float>(std::min(r, 24));
+  return static_cast<float>(std::min(Glass().cornerRadius, 24));
 }
 
 void MonitorPanel::Open(int x, int y, int width, int height, History history) {

@@ -173,17 +173,20 @@ TaskbarStyler::Pill TaskbarStyler::MakePill() {
   return pill;
 }
 
-void TaskbarStyler::PlacePill(Pill& pill, const wf::Rect& r) {
+void TaskbarStyler::PlacePill(Pill& pill, const wf::Rect& r, Part part) {
+  const bool round = part == Part::Widgets ? settings_.pillWidgets
+                     : part == Part::Tray  ? settings_.pillTray
+                                           : settings_.pillApps;
   if (Near(pill.rect.X, r.X) && Near(pill.rect.Y, r.Y) && Near(pill.rect.Width, r.Width) &&
-      Near(pill.rect.Height, r.Height)) {
+      Near(pill.rect.Height, r.Height) && pill.round == round) {
     return;  // unchanged: setting values again would trigger another layout pass
   }
   pill.rect = r;
+  pill.round = round;
   pill.root.Margin({r.X, r.Y, 0, 0});
   pill.root.Width(r.Width);
   pill.root.Height(r.Height);
-  const double radius = settings_.cornerRadius < 0 ? r.Height / 2.0
-                                                    : std::min<double>(settings_.cornerRadius, r.Height / 2.0);
+  const double radius = round ? r.Height / 2.0 : std::min<double>(settings_.cornerRadius, r.Height / 2.0);
   pill.blur.CornerRadius({radius, radius, radius, radius});
   pill.tint.CornerRadius({radius, radius, radius, radius});
   if (pill.outline) pill.outline.CornerRadius({radius, radius, radius, radius});
@@ -196,7 +199,7 @@ void TaskbarStyler::PlacePill(Pill& pill, const wf::Rect& r) {
 
 std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
   std::vector<wf::Rect> rects;
-  lastPillIsTray_ = false;
+  parts_.clear();
   const float width = static_cast<float>(backgroundGrid_.ActualWidth());
   const float height = static_cast<float>(backgroundGrid_.ActualHeight());
   if (width < 1 || height < 1) return rects;
@@ -220,6 +223,7 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
 
   // App area: every button of the repeater, grouped where they are close together.
   std::vector<std::pair<float, float>> spans;
+  float widgetsX0 = -1;
   widgetsEdge_ = 0;
   const int n = wuxm::VisualTreeHelper::GetChildrenCount(repeater_);
   for (int i = 0; i < n; ++i) {
@@ -236,6 +240,7 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
       // The Widgets (weather) button at the left end: Vitrail's media pill goes just after its pill.
       if (x0 < width / 3 && winrt::get_class_name(item) == L"Taskbar.AugmentedEntryPointButton") {
         widgetsEdge_ = std::min(width, x1 + pad);
+        widgetsX0 = x0 - shift;
       }
     }
   }
@@ -245,6 +250,9 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
     size_t j = i + 1;
     while (j < spans.size() && spans[j].first - x1 <= settings_.groupGap) x1 = std::max(x1, spans[j++].second);
     rects.push_back({std::max(0.0f, x0 - pad), top, std::min(width, x1 + pad) - std::max(0.0f, x0 - pad), pillHeight});
+    // The group that starts with the Widgets button is the Widgets part (it is alone at the left end
+    // unless app buttons sit right next to it).
+    parts_.push_back(widgetsX0 >= 0 && Near(x0, widgetsX0) ? Part::Widgets : Part::Apps);
     i = j;
   }
 
@@ -262,7 +270,7 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
     }
     if (t1 > t0) {
       rects.push_back({std::max(0.0f, t0 - pad), top, std::min(width, t1 + pad) - std::max(0.0f, t0 - pad), pillHeight});
-      lastPillIsTray_ = true;
+      parts_.push_back(Part::Tray);
     }
   }
   return rects;
@@ -348,12 +356,12 @@ void TaskbarStyler::ReportWidgetsEdge() {
 // to keep the spread-out icons inside it. Each pill is set once per pass: setting a value and then
 // changing it back would start another layout pass.
 void TaskbarStyler::PlacePills() {
-  if (!applied_ || pills_.size() != baseRects_.size()) return;
+  if (!applied_ || pills_.size() != baseRects_.size() || parts_.size() != baseRects_.size()) return;
   float originX = 0;
   if (effects_.Spreading()) originX = backgroundGrid_.TransformToVisual(nullptr).TransformPoint({0, 0}).X;
   for (size_t i = 0; i < baseRects_.size(); ++i) {
     wf::Rect r = baseRects_[i];
-    const bool trayPill = lastPillIsTray_ && i + 1 == baseRects_.size();
+    const bool trayPill = parts_[i] == Part::Tray;
     const float anchor = effects_.AnchorX() - originX;
     if (effects_.Spreading() && !trayPill && anchor >= r.X && anchor <= r.X + r.Width) {
       const float left = effects_.MapX(r.X + originX) - originX;
@@ -361,7 +369,7 @@ void TaskbarStyler::PlacePills() {
       r.X = left;
       r.Width = right - left;
     }
-    PlacePill(pills_[i], r);
+    PlacePill(pills_[i], r, parts_[i]);
   }
 }
 

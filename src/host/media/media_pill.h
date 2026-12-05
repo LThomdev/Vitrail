@@ -26,6 +26,7 @@ class MediaPill : public ui::GlassWindow {
 
  protected:
   void DrawContent(ID2D1DeviceContext* dc, float widthDip, float heightDip) override;
+  bool Pill() const override { return Glass().pillMedia; }
   LRESULT OnMessage(UINT msg, WPARAM wp, LPARAM lp) override;
 
  private:
