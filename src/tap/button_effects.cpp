@@ -864,7 +864,35 @@ void ButtonEffects::RefreshIdentity(Button& b) {
   }
 }
 
+// Explorer can swap the parts inside a button for new ones (seen with the running indicator after
+// apps had opened and closed for a while), and then the slide moved elements that were no longer
+// shown. Each magnify starts by looking the parts up again.
+void ButtonEffects::RefreshParts(Button& b) {
+  if (!b.item) return;
+  const auto background = FindChildByName(b.item, L"BackgroundElement", 4).try_as<wuxc::Border>();
+  const auto icon = FindChildByName(b.item, L"Icon", 4);
+  if ((background && background != b.background) || (icon && icon != b.icon)) {
+    Log(L"Magnify: Explorer replaced the %s of a button; using the new one.", icon != b.icon ? L"icon" : L"highlight");
+    Detach(b);  // its highlight and dock state belong to the old parts
+    b.background = nullptr;
+    b.icon = nullptr;
+    b.indicator = nullptr;
+    Attach(b);
+    return;
+  }
+  const auto indicator = FindChildByName(b.item, L"RunningIndicator", 4);
+  if (indicator == b.indicator) return;
+  if (b.indicator) Log(L"Magnify: Explorer replaced a running indicator; using the new one.");
+  try {
+    if (b.translated && b.indicator) SetTranslation(b.indicator, 0, 0);
+  } catch (...) {
+  }
+  b.indicator = indicator;
+  if (b.translated) EnableTranslation(b.indicator);
+}
+
 void ButtonEffects::ActivateDock() {
+  for (auto& b : buttons_) RefreshParts(b);
   MeasureBase();
   for (auto& b : buttons_) {
     if (b.baseSize > 0) {

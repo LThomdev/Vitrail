@@ -102,6 +102,7 @@ class ButtonEffects {
   void MeasureBase();
   void ActivateDock();
   void RefreshIdentity(Button& b);
+  void RefreshParts(Button& b);  // picks up highlight / icon / indicator elements Explorer replaced
   void DeactivateDock();
   void StartFrames();
   void StopFrames();

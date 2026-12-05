@@ -290,6 +290,13 @@ process list is only queried while its panel is open.
   sliver of its indicator. While magnifying, Vitrail sets the clip's left and right insets to
   −4 slots and puts Explorer's values back when the dock ends (only if Explorer still uses that
   clip). `--dump-tree` now prints these clips (`VisualClip=`) and XAML `Clip`s.
+- **Indicators stopped sliding again after a while (same day):** about half an hour later, with the
+  clips still widened, the dump showed the indicators at their home positions while the icon copies
+  spread. Restarting Vitrail (which looks every part up again) fixed it, so the stored
+  `#RunningIndicator` element was most likely no longer the one shown: either Explorer swapped it,
+  or it wasn't there yet when the button was first seen. Not reproduced on demand (opening and
+  closing apps didn't trigger it). Each magnify now looks up the highlight, icon and indicator again
+  and logs "Explorer replaced …" when they changed, so the next occurrence confirms the cause.
 
 ## 4e. Findings during milestone 3 (media widget)
 
