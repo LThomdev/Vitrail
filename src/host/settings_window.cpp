@@ -215,6 +215,9 @@ std::wstring PageXaml() {
              Row(nullptr, L"Active app highlight",
                  L"The highlight behind the app in front. Off: only its running indicator shows it.",
                  ToggleXaml(L"ActiveHighlightToggle")),
+             Row(nullptr, L"Hover indicator",
+                 L"The indicator under the icon you point at grows into a bright bar. Needs Magnify.",
+                 ToggleXaml(L"HoverIndicatorToggle")),
              Row(nullptr, L"Hover glow", L"A soft light behind the icon under the pointer. Needs Magnify.",
                  ToggleXaml(L"HoverGlowToggle"))});
 
@@ -659,6 +662,7 @@ void SettingsWindow::Wire() {
   WireToggle(L"HoverHighlightToggle", [this](bool on) { glass_.hoverHighlight = on; });
   WireToggle(L"ActiveHighlightToggle", [this](bool on) { glass_.activeHighlight = on; });
   WireToggle(L"HoverGlowToggle", [this](bool on) { glass_.hoverGlow = on; });
+  WireToggle(L"HoverIndicatorToggle", [this](bool on) { glass_.hoverIndicator = on; });
   WireToggle(L"StartGlassToggle", [this](bool on) { glass_.startGlass = on; });
   WireToggle(L"QuickSettingsGlassToggle", [this](bool on) { glass_.quickSettingsGlass = on; });
 
@@ -781,6 +785,7 @@ void SettingsWindow::ShowValues() {
   Find<wuxc::ToggleSwitch>(L"HoverHighlightToggle").IsOn(glass_.hoverHighlight);
   Find<wuxc::ToggleSwitch>(L"ActiveHighlightToggle").IsOn(glass_.activeHighlight);
   Find<wuxc::ToggleSwitch>(L"HoverGlowToggle").IsOn(glass_.hoverGlow);
+  Find<wuxc::ToggleSwitch>(L"HoverIndicatorToggle").IsOn(glass_.hoverIndicator);
   Find<wuxc::ToggleSwitch>(L"StartGlassToggle").IsOn(glass_.startGlass);
   Find<wuxc::ToggleSwitch>(L"QuickSettingsGlassToggle").IsOn(glass_.quickSettingsGlass);
   Find<wuxc::ToggleSwitch>(L"MonitorToggle").IsOn(other_.monitorOn);

@@ -38,6 +38,11 @@ constexpr float kGlowSize = 2.1f;
 constexpr float kGlowCentre = 0.34f;
 constexpr float kGlowEdge = 0.16f;
 constexpr float kGlowSharpness = 28.0f;  // blends only within ~3 px of the boundary between buttons
+// Hover indicator: the running indicator under the hovered icon grows into a bar this wide, at full
+// opacity in its own colour; an app that isn't running gets a dot this wide, white at this opacity.
+constexpr float kBarWidth = 24.0f;
+constexpr float kDotWidth = 6.0f;
+constexpr float kDotAlpha = 0.5f;
 // Marks the input Vitrail replays (dwExtraInfo), so its own click hook lets it through.
 constexpr ULONG_PTR kReplayMark = 0x56545250;  // "VTRP"
 
@@ -135,7 +140,8 @@ void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSett
   if (applied_ && repeater != repeater_) Restore();
   if (applied_ && settings.magnify == settings_.magnify && settings.roundHighlights == settings_.roundHighlights &&
       settings.hoverHighlight == settings_.hoverHighlight && settings.activeHighlight == settings_.activeHighlight &&
-      settings.hoverGlow == settings_.hoverGlow && (!settings.hoverGlow || settings.rimColor == settings_.rimColor)) {
+      settings.hoverGlow == settings_.hoverGlow && (!settings.hoverGlow || settings.rimColor == settings_.rimColor) &&
+      settings.hoverIndicator == settings_.hoverIndicator) {
     Sync();  // the glass changed, not the button effects
     return;
   }
@@ -157,10 +163,11 @@ void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSett
   repeater_.AddHandler(wux::UIElement::PointerCanceledEvent(), exitedHandler_, true);
   applied_ = true;
   Sync();
-  Log(L"Button effects on: magnify %d%%%s, round highlights %s, hover highlight %s, active highlight %s, hover glow %s.",
+  Log(L"Button effects on: magnify %d%%%s, round highlights %s, hover highlight %s, active highlight %s, hover glow "
+      L"%s, hover indicator %s.",
       settings_.magnify, settings_.magnify > 0 && maxScale_ == 1.0f ? L" (unavailable)" : L"",
       settings_.roundHighlights ? L"on" : L"off", settings_.hoverHighlight ? L"on" : L"off",
-      settings_.activeHighlight ? L"on" : L"off", glow_ ? L"on" : L"off");
+      settings_.activeHighlight ? L"on" : L"off", glow_ ? L"on" : L"off", bar_ ? L"on" : L"off");
 }
 
 void ButtonEffects::Sync() {
@@ -323,6 +330,7 @@ bool ButtonEffects::CreateOverlay() {
   overlay_.HorizontalOffset(0);
   overlay_.VerticalOffset(-popHeight_);
   if (settings_.hoverGlow) CreateGlow();
+  if (settings_.hoverIndicator) CreateHoverBar();
 
   const auto before = PopupWindows();
   overlay_.IsOpen(true);
@@ -395,14 +403,106 @@ void ButtonEffects::CreateGlow() {
   }
 }
 
+// The hover bar: a rounded rectangle on a shape visual as big as the canvas, so moving and resizing
+// it only touches the geometry.
+void ButtonEffects::CreateHoverBar() {
+  try {
+    wuxc::Border host;
+    host.IsHitTestVisible(false);
+    overlayCanvas_.Children().InsertAt(0, host);
+    const auto compositor = ElementCompositionPreview::GetElementVisual(overlayCanvas_).Compositor();
+    barGeometry_ = compositor.CreateRoundedRectangleGeometry();
+    barBrush_ = compositor.CreateColorBrush(winrt::Windows::UI::Colors::Transparent());
+    const auto shape = compositor.CreateSpriteShape(barGeometry_);
+    shape.FillBrush(barBrush_);
+    bar_ = compositor.CreateShapeVisual();
+    bar_.Size({static_cast<float>(overlayCanvas_.Width()), static_cast<float>(overlayCanvas_.Height())});
+    bar_.Shapes().Append(shape);
+    bar_.Opacity(0.0f);
+    ElementCompositionPreview::SetElementChildVisual(host, bar_);
+  } catch (...) {
+    bar_ = nullptr;
+    barGeometry_ = nullptr;
+    barBrush_ = nullptr;
+    Log(L"Magnify: the hover indicator could not be created (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
+  }
+}
+
+// How much the icon of `b` counts as the one under the pointer: 1 on it, falling to 0 within a few
+// pixels past the boundary with the next button.
+float ButtonEffects::HoverWeight(const Button& b) const {
+  if (b.baseSize <= 0 || !b.overlay) return 0.0f;
+  const float d = (b.baseCenter - smoothX_) / slot_;
+  return std::exp(-kGlowSharpness * d * d);
+}
+
+// Grows the indicator under the hovered icon into a bar (or shows a dot for an app that isn't
+// running), as far as the magnify has grown. It always belongs to one icon, the one whose button the
+// pointer is in, and glides over when that changes, rather than stopping between two icons.
+void ButtonEffects::PlaceHoverBar() {
+  if (!bar_) return;
+  const auto now = std::chrono::steady_clock::now();
+  const float dt = std::clamp(std::chrono::duration<float>(now - barTime_).count(), 0.0f, 0.05f);
+  barTime_ = now;
+  // The icon whose button the pointer is in: the nearest one, unless the pointer is past either end.
+  const Button* hovered = nullptr;
+  float best = 1e9f;
+  for (const auto& b : buttons_) {
+    if (b.baseSize <= 0 || !b.overlay) continue;
+    const float d = std::fabs(b.baseCenter - smoothX_);
+    if (d < best) {
+      best = d;
+      hovered = &b;
+    }
+  }
+  if (!hovered || best > slot_ / 2 + 1.0f) {
+    bar_.Opacity(0.0f);
+    barShown_ = false;
+    barSettled_ = true;
+    return;
+  }
+  const float t = std::clamp(amount_, 0.0f, 1.0f);
+  winrt::Windows::UI::Color colour{static_cast<uint8_t>(kDotAlpha * 255 * t), 255, 255, 255};
+  float rest = 0, grown = kDotWidth, height = indicatorHeight_;
+  if (const auto& ind = hovered->indicator; ind && ind.ActualWidth() > 0 && ind.Visibility() == wux::Visibility::Visible) {
+    rest = static_cast<float>(ind.ActualWidth());
+    grown = std::max(kBarWidth, rest);
+    height = static_cast<float>(ind.ActualHeight());
+    colour = {255, 255, 255, 255};
+    if (const auto shape = ind.try_as<wuxs::Shape>()) {
+      if (const auto fill = shape.Fill().try_as<wuxm::SolidColorBrush>()) colour = fill.Color();
+    }
+    colour.A = static_cast<uint8_t>(colour.A + (255 - colour.A) * t);  // from its own opacity to full
+  }
+  const float x = hovered->baseCenter + hovered->shift;
+  const float width = rest + (grown - rest) * t;
+  if (!barShown_) {
+    barX_ = x;
+    barWidth_ = width;
+    barShown_ = true;
+  } else {
+    // The same easing as the icons follow the pointer with, a little slower so the move reads.
+    const float k = 1.0f - std::exp(-dt / (kFollowTime * 1.6f));
+    barX_ += (x - barX_) * k;
+    barWidth_ += (width - barWidth_) * k;
+    if (std::fabs(barX_ - x) < 0.3f) barX_ = x;
+    if (std::fabs(barWidth_ - width) < 0.3f) barWidth_ = width;
+  }
+  barSettled_ = barX_ == x && barWidth_ == width;
+  barBrush_.Color(colour);
+  barGeometry_.Size({barWidth_, height});
+  barGeometry_.Offset({barX_ - barWidth_ / 2, popHeight_ + indicatorY_});
+  barGeometry_.CornerRadius({height / 2, height / 2});
+  bar_.Opacity(1.0f);
+}
+
 // Centres the glow on the icon under the pointer, sized to it, as bright as the magnify is grown.
 void ButtonEffects::PlaceGlow() {
   if (!glow_) return;
   float total = 0, x = 0, bottom = 0, size = 0;
   for (const auto& b : buttons_) {
-    if (b.baseSize <= 0 || !b.overlay) continue;
-    const float d = (b.baseCenter - smoothX_) / slot_;
-    const float w = std::exp(-kGlowSharpness * d * d);
+    const float w = HoverWeight(b);
+    if (w <= 0) continue;
     total += w;
     x += w * (b.baseCenter + b.shift);
     bottom += w * (popHeight_ + b.baseBottom);
@@ -443,6 +543,11 @@ void ButtonEffects::DestroyOverlay() {
   overlayCanvas_ = nullptr;
   overlayWindow_ = nullptr;
   glow_ = nullptr;
+  bar_ = nullptr;
+  barGeometry_ = nullptr;
+  barBrush_ = nullptr;
+  barShown_ = false;
+  barSettled_ = true;
   iconCache_.clear();
 }
 
@@ -804,6 +909,7 @@ void ButtonEffects::CheckPointer() {
 
 void ButtonEffects::MeasureBase() {
   float left = 1e9f, right = -1e9f, pitch = 0;
+  bool foundIndicator = false;
   for (auto& b : buttons_) {
     if (!b.icon || b.icon.Visibility() != wux::Visibility::Visible || b.item.Visibility() != wux::Visibility::Visible) {
       b.baseSize = 0;
@@ -824,6 +930,14 @@ void ButtonEffects::MeasureBase() {
     b.baseCenter = p.X;
     b.baseBottom = p.Y;
     b.baseSize = w;
+    if (!foundIndicator && b.indicator && b.indicator.ActualHeight() > 0) {
+      // Every button's indicator sits at the same height; the hover bar uses it for all of them.
+      indicatorY_ = b.indicator.TransformToVisual(nullptr).TransformPoint({0, 0}).Y;
+      indicatorHeight_ = static_cast<float>(b.indicator.ActualHeight());
+      foundIndicator = true;
+    } else if (!foundIndicator) {
+      indicatorY_ = p.Y + 4.0f;  // where Windows puts it: 4 px under a 24 px icon on a 48 px bar
+    }
     left = std::min(left, p.X);
     right = std::max(right, p.X);
     pitch = std::max(pitch, static_cast<float>(b.item.ActualWidth()));
@@ -1011,6 +1125,9 @@ void ButtonEffects::DeactivateDock() {
   if (pointerTimer_) pointerTimer_.Stop();
   if (overlayCanvas_) overlayCanvas_.Opacity(0.0);
   if (glow_) glow_.Opacity(0.0f);
+  if (bar_) bar_.Opacity(0.0f);
+  barShown_ = false;
+  barSettled_ = true;
   for (auto& b : buttons_) {
     try {
       if (b.iconHidden && b.icon) b.icon.Opacity(b.iconOpacity);
@@ -1086,7 +1203,7 @@ void ButtonEffects::OnFrame() {
   const float tau = target_ > amount_ ? kGrowTime : kCollapseTime;
   amount_ += (target_ - amount_) * (1.0f - std::exp(-dt / tau));
   smoothX_ += (pointerX_ - smoothX_) * (1.0f - std::exp(-dt / kFollowTime));
-  const bool settled = std::fabs(amount_ - target_) < 0.003f && std::fabs(smoothX_ - pointerX_) < 0.3f;
+  const bool settled = std::fabs(amount_ - target_) < 0.003f && std::fabs(smoothX_ - pointerX_) < 0.3f && barSettled_;
   if (settled) {
     amount_ = target_;
     smoothX_ = pointerX_;
@@ -1166,11 +1283,12 @@ void ButtonEffects::StartCollapse() {
       handoff_.Children().Append(a);
     };
     atEnd(overlayCanvas_, 0.0);
-    if (glow_) {
+    for (const auto& visual : {wuc::Visual(glow_), wuc::Visual(bar_)}) {
+      if (!visual) continue;
       auto fade = compositor.CreateScalarKeyFrameAnimation();
       fade.InsertKeyFrame(1.0f, 0.0f, ease);
       fade.Duration(duration);
-      glow_.StartAnimation(L"Opacity", fade);
+      visual.StartAnimation(L"Opacity", fade);
     }
     for (auto& b : buttons_) {
       if (b.translated) {
@@ -1204,6 +1322,7 @@ void ButtonEffects::StopCollapse() {
   };
   try {
     if (glow_) glow_.StopAnimation(L"Opacity");
+    if (bar_) bar_.StopAnimation(L"Opacity");
   } catch (...) {
   }
   for (auto& b : buttons_) {
@@ -1256,6 +1375,7 @@ void ButtonEffects::LayoutDock() {
     SetTranslation(b.overlay, b.baseCenter + shift - size / 2, popHeight_ + b.baseBottom - size);
   }
   PlaceGlow();
+  PlaceHoverBar();
 }
 
 void ButtonEffects::Restore() {

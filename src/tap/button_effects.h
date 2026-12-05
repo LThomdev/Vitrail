@@ -110,6 +110,9 @@ class ButtonEffects {
   void LayoutDock();
   void CreateGlow();
   void PlaceGlow();
+  void CreateHoverBar();
+  void PlaceHoverBar();
+  float HoverWeight(const Button& b) const;
   void WidenClip(Button& b);
   void RestoreClip(Button& b);
   void LoadNextIcon();
@@ -158,6 +161,16 @@ class ButtonEffects {
   wuxc::Primitives::Popup overlay_{nullptr};
   wuxc::Canvas overlayCanvas_{nullptr};
   wuc::SpriteVisual glow_{nullptr};  // soft light behind the hovered icon (HoverGlow), in the canvas
+  // The hovered icon's indicator grown into a bar (HoverIndicator), in the canvas.
+  wuc::ShapeVisual bar_{nullptr};
+  wuc::CompositionRoundedRectangleGeometry barGeometry_{nullptr};
+  wuc::CompositionColorBrush barBrush_{nullptr};
+  float indicatorY_ = 0;          // top of the running indicators, root coordinates
+  float indicatorHeight_ = 3.0f;
+  bool barShown_ = false;
+  bool barSettled_ = true;        // the bar has reached the hovered icon (frames may stop)
+  float barX_ = 0, barWidth_ = 0;
+  std::chrono::steady_clock::time_point barTime_{};
   HWND overlayWindow_ = nullptr;
   bool loggedRaise_ = false;
   bool dockActive_ = false;
