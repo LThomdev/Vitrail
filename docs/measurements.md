@@ -20,6 +20,8 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-04 23:09 | Dock magnify: idle after hover sweeps | 30 | 1 | 29.9 (29.9) | 0.029 | 66.4 | 6.4 | explorer 0.069% (baseline 0.004%), dwm 0.065% (baseline 0.026%) | 95.9 | FAIL |
 | 2026-12-04 23:11 | Dock magnify: idle, all effects on | 60 | 1 | 20 (20) | 0.026 | 0.0 | 0.0 | explorer 0.011% (baseline 0.03%), dwm 0.059% (baseline 0.081%) | 20 | PASS |
 | 2026-12-04 23:12 | Dock magnify: idle after hover sweeps | 30 | 1 | 30 (30) | 0.004 | 5.0 | 2.3 | explorer 0.007% (baseline 0.03%), dwm 0.047% (baseline 0.081%) | 35 | PASS |
+| 2026-12-05 01:50 | Dock magnify: idle, all effects on | 60 | 1 | 20 (20) | 0.024 | 0.3 | 0 | explorer 0.035% (baseline 0.011%), dwm 0.052% (baseline 0.056%) | 20 | PASS |
+| 2026-12-05 01:52 | Dock magnify: idle after hover sweeps | 30 | 1 | 30.1 (30.1) | 0.018 | 6.4 | 3.1 | explorer 0.051% (baseline 0.011%), dwm 0.124% (baseline 0.056%) | 36.1 | PASS |
 
 ## Notes
 

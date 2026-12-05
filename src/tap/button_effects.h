@@ -119,6 +119,11 @@ class ButtonEffects {
   bool OnHookButton(POINT p, DWORD down, DWORD up, bool isDown);
   void UpdateClickHook();
   void ForwardClick(POINT p, DWORD down, DWORD up);  // replay a click from above the bar on the bar
+  void Retarget();
+  void StartCollapse();
+  void StopCollapse();
+  float CollapseProgress() const;  // 0..1 through the collapse
+  void LogSlidAway() const;
   bool BarMoved() const;            // the taskbar started sliding (auto-hide) since magnify began
   bool BarShown() const;            // the taskbar is fully on its monitor (not hidden or sliding)
   float ScaleAt(float distance) const;
@@ -145,8 +150,10 @@ class ButtonEffects {
   winrt::event_token frameToken_{};
   bool framing_ = false;
   std::chrono::steady_clock::time_point lastFrame_{};
-  std::chrono::steady_clock::time_point collapseStart_{};  // when the target last dropped to 0
-  float lastTarget_ = 0;
+  bool collapsing_ = false;        // the compositor is playing the collapse (see StartCollapse)
+  float collapseFrom_ = 0;         // amount_ when it started
+  std::chrono::steady_clock::time_point collapseStart_{};
+  wuxma::Storyboard handoff_{nullptr};  // swaps the copies back for the real icons at its end
   wux::DispatcherTimer iconTimer_{nullptr};
   // While magnifying: follows the real cursor (see CheckPointer). Every 120 ms on the bar, as a safety
   // net for a pointer that left without an exit event; every 15 ms above it, where the taskbar sees

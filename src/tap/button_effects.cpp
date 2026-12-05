@@ -20,17 +20,16 @@ constexpr float kFalloff = 0.5f;
 // How much the icons slide apart, relative to their growth. Just above icon size / button pitch
 // (24 / 44), so the gaps between icons widen slightly instead of closing.
 constexpr float kSpread = 0.6f;
-// Time constants of the easing, in seconds: growing in, collapsing, and following the pointer.
+// Time constants of the easing, in seconds: growing in, settling, and following the pointer.
 constexpr float kGrowTime = 0.07f;
 constexpr float kCollapseTime = 0.06f;
-// A collapse ends once what is left is under half a pixel, and at the latest after this long. An
-// auto-hiding taskbar starts to slide away about 400 ms after the pointer leaves it, and Explorer
-// slides it on the taskbar's own thread: nothing Vitrail changes reaches the screen until the slide
-// is over, so a collapse still running then would leave the enlarged copies frozen in place while
-// the bar slides away under them.
-constexpr float kCollapseDone = 0.02f;
-constexpr auto kCollapseDeadline = std::chrono::milliseconds(250);
 constexpr float kFollowTime = 0.035f;
+// The collapse when the pointer leaves the icons: a compositor animation (see StartCollapse) this
+// long, with this cubic Bezier easing (fast at first, then settling, like the rest of the motion).
+// It must be over well before an auto-hiding taskbar starts to slide away, about 400 ms after the
+// pointer leaves it.
+constexpr auto kCollapseDuration = std::chrono::milliseconds(220);
+constexpr float kCollapseEase[4] = {0.2f, 0.6f, 0.35f, 1.0f};
 // Marks the input Vitrail replays (dwExtraInfo), so its own click hook lets it through.
 constexpr ULONG_PTR kReplayMark = 0x56545250;  // "VTRP"
 
@@ -92,6 +91,21 @@ std::vector<HWND> PopupWindows() {
       },
       reinterpret_cast<LPARAM>(&found));
   return found;
+}
+
+// The collapse easing at progress x (0..1), as the compositor evaluates it: the y of the cubic Bezier
+// through (0,0), (x1,y1), (x2,y2), (1,1) where its x is the given one.
+float CollapseEase(float x) {
+  const auto curve = [](float a, float b, float t) {
+    const float u = 1 - t;
+    return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+  };
+  float lo = 0, hi = 1, t = x;
+  for (int i = 0; i < 24; ++i) {
+    t = (lo + hi) / 2;
+    (curve(kCollapseEase[0], kCollapseEase[2], t) < x ? lo : hi) = t;
+  }
+  return curve(kCollapseEase[1], kCollapseEase[3], t);
 }
 
 }  // namespace
@@ -643,6 +657,7 @@ void ButtonEffects::CloseTooltips() {
 void ButtonEffects::CheckPointer() {
   if (!dockActive_ || !overlayCanvas_) return;
   if (BarMoved()) {
+    LogSlidAway();
     DeactivateDock();
     StopFrames();
     return;
@@ -674,6 +689,7 @@ void ButtonEffects::CheckPointer() {
   if (target_ > 0) {
     Log(L"Magnify: pointer left at %.0f, %.0f (icon top there %.0f).", x, y, PopTopAt(x));
     target_ = 0;
+    Retarget();
     StartFrames();
   }
 }
@@ -782,6 +798,7 @@ void ButtonEffects::OnPointer(const wuxi::PointerRoutedEventArgs& e, bool leavin
     smoothX_ = pointerX_;
     ActivateDock();
   }
+  Retarget();
   StartFrames();
 }
 
@@ -815,6 +832,13 @@ void ButtonEffects::DeactivateDock() {
   for (auto& b : buttons_) {
     try {
       if (b.iconHidden && b.icon) b.icon.Opacity(b.iconOpacity);
+    } catch (...) {
+    }
+  }
+  // The values just set are where the collapse ends, so ending its animations changes nothing.
+  StopCollapse();
+  for (auto& b : buttons_) {
+    try {
       b.iconHidden = false;
       if (b.translated) {
         SetTranslation(b.background, 0, 0);
@@ -845,26 +869,44 @@ void ButtonEffects::OnFrame() {
   const auto now = std::chrono::steady_clock::now();
   const float dt = std::clamp(std::chrono::duration<float>(now - lastFrame_).count(), 0.0f, 0.05f);
   lastFrame_ = now;
-  // Exponential easing toward the targets: settles like a critically damped spring.
-  const float tau = target_ > amount_ ? kGrowTime : kCollapseTime;
-  amount_ += (target_ - amount_) * (1.0f - std::exp(-dt / tau));
-  smoothX_ += (pointerX_ - smoothX_) * (1.0f - std::exp(-dt / kFollowTime));
-  if (target_ <= 0 && lastTarget_ > 0) collapseStart_ = now;
-  lastTarget_ = target_;
-  bool settled = std::fabs(amount_ - target_) < 0.003f && std::fabs(smoothX_ - pointerX_) < 0.3f;
-  if (target_ <= 0 && (amount_ < kCollapseDone || now - collapseStart_ >= kCollapseDeadline)) settled = true;
-  if (settled) {
-    amount_ = target_;
-    smoothX_ = pointerX_;
-  }
   if (!dockActive_) {
     StopFrames();
     return;
   }
   if (BarMoved()) {  // the taskbar is sliding away: switch off at once rather than ride along
+    LogSlidAway();
     DeactivateDock();
     StopFrames();
     return;
+  }
+  Retarget();
+  if (collapsing_) {
+    // The compositor moves the icons; follow along for the pill, which widens with the spread.
+    const float t = CollapseProgress();
+    if (t >= 1.0f) {
+      StopFrames();
+      DeactivateDock();
+      return;
+    }
+    amount_ = collapseFrom_ * (1.0f - CollapseEase(t));
+    if (handoff_) {
+      for (auto& b : buttons_) {
+        if (b.baseSize > 0) b.shift = SpreadAt(b.baseCenter - smoothX_);
+      }
+    } else {
+      LayoutDock();  // the animations could not start
+    }
+    if (spreadChanged_) spreadChanged_();
+    return;
+  }
+  // Exponential easing toward the targets: settles like a critically damped spring.
+  const float tau = target_ > amount_ ? kGrowTime : kCollapseTime;
+  amount_ += (target_ - amount_) * (1.0f - std::exp(-dt / tau));
+  smoothX_ += (pointerX_ - smoothX_) * (1.0f - std::exp(-dt / kFollowTime));
+  const bool settled = std::fabs(amount_ - target_) < 0.003f && std::fabs(smoothX_ - pointerX_) < 0.3f;
+  if (settled) {
+    amount_ = target_;
+    smoothX_ = pointerX_;
   }
   LayoutDock();
   if (spreadChanged_) spreadChanged_();
@@ -872,6 +914,120 @@ void ButtonEffects::OnFrame() {
     StopFrames();
     if (target_ <= 0) DeactivateDock();
   }
+}
+
+// The taskbar's slide blocks its thread, so icons still enlarged when it starts stay frozen above the
+// bar until it ends. That must not happen; say so if it does.
+void ButtonEffects::LogSlidAway() const {
+  if (!collapsing_ && amount_ > 0.001f) {
+    Log(L"Magnify: the taskbar slid away with the icons still enlarged (%.2f, target %.0f).", amount_, target_);
+  }
+}
+
+float ButtonEffects::CollapseProgress() const {
+  const auto elapsed = std::chrono::steady_clock::now() - collapseStart_;
+  return std::clamp(std::chrono::duration<float>(elapsed).count() /
+                        std::chrono::duration<float>(kCollapseDuration).count(),
+                    0.0f, 1.0f);
+}
+
+// After target_ changed: a pointer that left the icons starts the collapse; one that came back to
+// them during it takes over from wherever the collapse has got to.
+void ButtonEffects::Retarget() {
+  if (!dockActive_) return;
+  if (target_ <= 0 && !collapsing_ && amount_ > 0.001f) {
+    StartCollapse();
+  } else if (target_ > 0 && collapsing_) {
+    amount_ = collapseFrom_ * (1.0f - CollapseEase(CollapseProgress()));
+    StopCollapse();
+  }
+}
+
+// The collapse runs on the compositor, not frame by frame. Right after the pointer leaves, Explorer
+// can stop the taskbar's thread for half a second (with an app's tooltip open it often does, and then
+// slides an auto-hiding taskbar away), and icons left enlarged in the overlay would hang above the
+// bar until the slide was over. So the copies shrink back over the real icons, the highlights and
+// running indicators slide home, and at the end the copies go and the real icons come back: all
+// animations the compositor plays by itself, whatever the taskbar's thread is doing.
+void ButtonEffects::StartCollapse() {
+  if (!overlayCanvas_) return;
+  collapsing_ = true;
+  collapseFrom_ = amount_;
+  collapseStart_ = std::chrono::steady_clock::now();
+  pointerX_ = smoothX_;
+  try {
+    const auto compositor = ElementCompositionPreview::GetElementVisual(overlayCanvas_).Compositor();
+    const auto ease = compositor.CreateCubicBezierEasingFunction({kCollapseEase[0], kCollapseEase[1]},
+                                                                 {kCollapseEase[2], kCollapseEase[3]});
+    const wf::TimeSpan duration = kCollapseDuration;
+    const auto animate = [&](const wuc::Visual& visual, const wchar_t* property, wf::Numerics::float3 to) {
+      auto a = compositor.CreateVector3KeyFrameAnimation();
+      a.InsertKeyFrame(1.0f, to, ease);
+      a.Duration(duration);
+      visual.StartAnimation(property, a);
+    };
+    const auto slideHome = [&](const wux::UIElement& e) {
+      if (e) animate(ElementCompositionPreview::GetElementVisual(e), L"Translation", {0, 0, 0});
+    };
+    // XAML owns Opacity, so the swap at the end is a storyboard (Opacity animations run on the
+    // compositor too); it holds the end values until DeactivateDock sets them for good.
+    handoff_ = wuxma::Storyboard();
+    const auto atEnd = [&](const wux::DependencyObject& target, double value) {
+      wuxma::DiscreteDoubleKeyFrame key;
+      key.KeyTime(wuxma::KeyTimeHelper::FromTimeSpan(duration));
+      key.Value(value);
+      wuxma::DoubleAnimationUsingKeyFrames a;
+      a.KeyFrames().Append(key);
+      wuxma::Storyboard::SetTarget(a, target);
+      wuxma::Storyboard::SetTargetProperty(a, L"Opacity");
+      handoff_.Children().Append(a);
+    };
+    atEnd(overlayCanvas_, 0.0);
+    for (auto& b : buttons_) {
+      if (b.translated) {
+        slideHome(b.background);
+        slideHome(b.indicator);
+        if (!b.overlay) slideHome(b.icon);
+      }
+      if (b.overlay && b.overlayVisual && b.baseSize > 0) {
+        const float size = static_cast<float>(b.overlay.Width());
+        const float ratio = b.baseSize / size;
+        animate(b.overlayVisual, L"Scale", {ratio, ratio, 1});
+        animate(b.overlayVisual, L"Translation", {b.baseCenter - size / 2, popHeight_ + b.baseBottom - size, 0});
+      }
+      if (b.iconHidden && b.icon) atEnd(b.icon, b.iconOpacity);
+    }
+    handoff_.Begin();
+  } catch (...) {
+    // Then the frames do the collapse (OnFrame), as long as the taskbar's thread runs.
+    Log(L"Magnify: the collapse animation could not start (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
+    StopCollapse();
+    collapsing_ = true;
+  }
+}
+
+// Ends the collapse animations; what they animated stays where they had got to.
+void ButtonEffects::StopCollapse() {
+  if (!collapsing_) return;
+  collapsing_ = false;
+  const auto stop = [](const wux::UIElement& e) {
+    if (e) ElementCompositionPreview::GetElementVisual(e).StopAnimation(L"Translation");
+  };
+  for (auto& b : buttons_) {
+    try {
+      stop(b.background);
+      stop(b.indicator);
+      stop(b.icon);
+      stop(b.overlay);
+      if (b.overlayVisual) b.overlayVisual.StopAnimation(L"Scale");
+    } catch (...) {
+    }
+  }
+  try {
+    if (handoff_) handoff_.Stop();
+  } catch (...) {
+  }
+  handoff_ = nullptr;
 }
 
 void ButtonEffects::LayoutDock() {

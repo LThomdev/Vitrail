@@ -260,9 +260,22 @@ process list is only queried while its panel is open.
     leaves (394 to 447 ms measured, the same with Vitrail quit). While it slides, no XAML frame, timer
     or property change of Vitrail's runs or reaches the screen, and the overlay window stays where it
     was. A collapse still running then left the enlarged copies frozen in place while the bar slid
-    away under them, and they vanished only once it had gone. So a collapse now always finishes
-    within 250 ms (time constant 60 ms, and it ends once less than half a pixel is left), before the
-    slide can start; the real icons are back in place by then and slide away with the bar.
+    away under them, and they vanished only once it had gone. So a collapse has to be over well
+    before the slide can start, with the real icons back in place to slide away with the bar.
+  - **Explorer can also stop the taskbar's thread right after the pointer leaves.** With an app's
+    tooltip showing (hover a pinned app for a second or two, then leave quickly upward), the thread
+    often ran one more frame and one timer tick within about 20 ms and then nothing until the bar had
+    slid away, 470 to 610 ms later (6 of 10 straight-up exits). A collapse driven frame by frame,
+    however short, froze half-way. So the collapse is now a compositor animation started the moment
+    the pointer is found to have left: the copies' scale and translation and the highlights' and
+    running indicators' translations animate back over 220 ms (cubic Bezier 0.2, 0.6, 0.35, 1), and a
+    storyboard swaps the copies for the real icons at the end (XAML owns `Opacity`; `Opacity`
+    storyboards also run on the compositor). The compositor plays all of it whatever the taskbar's
+    thread is doing. Frames still follow along for the pill, which lives in the taskbar window and so
+    slides with the bar anyway. A pointer that comes back during the collapse stops the animations
+    where they are and the magnify carries on from there.
+  - The tooltip itself stays up for about a second after the bar has hidden, and moves down with it.
+    Stock Windows does the same.
   - Testing note: after an Explorer restart the desktop (`Progman`) is the foreground window, and an
     auto-hide taskbar never hides while the desktop is in front. Bring another window to the front
     before testing auto-hide.
