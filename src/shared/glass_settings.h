@@ -36,6 +36,7 @@ struct GlassSettings {
   bool roundHighlights = true;    // round highlight behind buttons instead of Windows' rounded square
   bool hoverHighlight = false;    // Windows' lighter highlight while the pointer is over an app
   bool activeHighlight = true;    // Windows' highlight behind the app whose window is in front
+  bool hoverGlow = true;          // soft light behind the magnified icon under the pointer (needs magnify)
   bool startGlass = true;         // the same glass on the Start menu
   bool quickSettingsGlass = true; // and on Quick Settings (Win+A)
 

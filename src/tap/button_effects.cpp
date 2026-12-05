@@ -30,6 +30,14 @@ constexpr float kFollowTime = 0.035f;
 // pointer leaves it.
 constexpr auto kCollapseDuration = std::chrono::milliseconds(220);
 constexpr float kCollapseEase[4] = {0.2f, 0.6f, 0.35f, 1.0f};
+// Hover glow: a soft round light behind the icon under the pointer. Its diameter relative to the
+// (magnified) icon, its strength at the centre (mostly hidden by the icon) and at the icon's edge,
+// and how sharply it settles on one icon: weights e^(-k d^2) per button of distance, so it sits on
+// the nearest icon and only blends with the next while the pointer crosses the gap between them.
+constexpr float kGlowSize = 2.1f;
+constexpr float kGlowCentre = 0.34f;
+constexpr float kGlowEdge = 0.16f;
+constexpr float kGlowSharpness = 28.0f;  // blends only within ~3 px of the boundary between buttons
 // Marks the input Vitrail replays (dwExtraInfo), so its own click hook lets it through.
 constexpr ULONG_PTR kReplayMark = 0x56545250;  // "VTRP"
 
@@ -126,7 +134,8 @@ bool ButtonEffects::HidesHighlights() const { return !settings_.hoverHighlight |
 void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSettings& settings) {
   if (applied_ && repeater != repeater_) Restore();
   if (applied_ && settings.magnify == settings_.magnify && settings.roundHighlights == settings_.roundHighlights &&
-      settings.hoverHighlight == settings_.hoverHighlight && settings.activeHighlight == settings_.activeHighlight) {
+      settings.hoverHighlight == settings_.hoverHighlight && settings.activeHighlight == settings_.activeHighlight &&
+      settings.hoverGlow == settings_.hoverGlow && (!settings.hoverGlow || settings.rimColor == settings_.rimColor)) {
     Sync();  // the glass changed, not the button effects
     return;
   }
@@ -148,10 +157,10 @@ void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSett
   repeater_.AddHandler(wux::UIElement::PointerCanceledEvent(), exitedHandler_, true);
   applied_ = true;
   Sync();
-  Log(L"Button effects on: magnify %d%%%s, round highlights %s, hover highlight %s, active highlight %s.",
+  Log(L"Button effects on: magnify %d%%%s, round highlights %s, hover highlight %s, active highlight %s, hover glow %s.",
       settings_.magnify, settings_.magnify > 0 && maxScale_ == 1.0f ? L" (unavailable)" : L"",
       settings_.roundHighlights ? L"on" : L"off", settings_.hoverHighlight ? L"on" : L"off",
-      settings_.activeHighlight ? L"on" : L"off");
+      settings_.activeHighlight ? L"on" : L"off", glow_ ? L"on" : L"off");
 }
 
 void ButtonEffects::Sync() {
@@ -313,6 +322,7 @@ bool ButtonEffects::CreateOverlay() {
   overlay_.Child(overlayCanvas_);
   overlay_.HorizontalOffset(0);
   overlay_.VerticalOffset(-popHeight_);
+  if (settings_.hoverGlow) CreateGlow();
 
   const auto before = PopupWindows();
   overlay_.IsOpen(true);
@@ -356,6 +366,61 @@ bool ButtonEffects::CreateOverlay() {
   return true;
 }
 
+// The glow is a composition sprite on an element of its own, first in the canvas so the icon copies
+// draw over it. The light edge colour (RimColor) tints it, fading out to nothing at its rim.
+void ButtonEffects::CreateGlow() {
+  try {
+    wuxc::Border host;
+    host.IsHitTestVisible(false);
+    overlayCanvas_.Children().InsertAt(0, host);
+    const auto compositor = ElementCompositionPreview::GetElementVisual(overlayCanvas_).Compositor();
+    const auto brush = compositor.CreateRadialGradientBrush();
+    const auto stop = [&](float offset, float alpha) {
+      winrt::Windows::UI::Color c{static_cast<uint8_t>(std::lround(alpha * 255)),
+                                  static_cast<uint8_t>(settings_.rimColor >> 16), static_cast<uint8_t>(settings_.rimColor >> 8),
+                                  static_cast<uint8_t>(settings_.rimColor)};
+      brush.ColorStops().Append(compositor.CreateColorGradientStop(offset, c));
+    };
+    stop(0.0f, kGlowCentre);
+    stop(1.0f / kGlowSize, kGlowEdge);  // the icon's edge
+    stop(0.75f, kGlowEdge * 0.3f);
+    stop(1.0f, 0.0f);
+    glow_ = compositor.CreateSpriteVisual();
+    glow_.Brush(brush);
+    glow_.Opacity(0.0f);
+    ElementCompositionPreview::SetElementChildVisual(host, glow_);
+  } catch (...) {
+    glow_ = nullptr;
+    Log(L"Magnify: the hover glow could not be created (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
+  }
+}
+
+// Centres the glow on the icon under the pointer, sized to it, as bright as the magnify is grown.
+void ButtonEffects::PlaceGlow() {
+  if (!glow_) return;
+  float total = 0, x = 0, bottom = 0, size = 0;
+  for (const auto& b : buttons_) {
+    if (b.baseSize <= 0 || !b.overlay) continue;
+    const float d = (b.baseCenter - smoothX_) / slot_;
+    const float w = std::exp(-kGlowSharpness * d * d);
+    total += w;
+    x += w * (b.baseCenter + b.shift);
+    bottom += w * (popHeight_ + b.baseBottom);
+    size += w * ScaleAt(b.baseCenter - smoothX_) * b.baseSize;
+  }
+  if (total < 1e-4f) {
+    glow_.Opacity(0.0f);
+    return;
+  }
+  x /= total;
+  bottom /= total;
+  size /= total;
+  const float diameter = size * kGlowSize;
+  glow_.Size({diameter, diameter});
+  glow_.Offset({x - diameter / 2, bottom - size / 2 - diameter / 2, 0});
+  glow_.Opacity(std::clamp(amount_, 0.0f, 1.0f));
+}
+
 void ButtonEffects::DestroyOverlay() {
   if (iconTimer_) iconTimer_.Stop();
   iconTimer_ = nullptr;
@@ -377,6 +442,7 @@ void ButtonEffects::DestroyOverlay() {
   overlay_ = nullptr;
   overlayCanvas_ = nullptr;
   overlayWindow_ = nullptr;
+  glow_ = nullptr;
   iconCache_.clear();
 }
 
@@ -944,6 +1010,7 @@ void ButtonEffects::DeactivateDock() {
   SetOverlayInput(false);
   if (pointerTimer_) pointerTimer_.Stop();
   if (overlayCanvas_) overlayCanvas_.Opacity(0.0);
+  if (glow_) glow_.Opacity(0.0f);
   for (auto& b : buttons_) {
     try {
       if (b.iconHidden && b.icon) b.icon.Opacity(b.iconOpacity);
@@ -1099,6 +1166,12 @@ void ButtonEffects::StartCollapse() {
       handoff_.Children().Append(a);
     };
     atEnd(overlayCanvas_, 0.0);
+    if (glow_) {
+      auto fade = compositor.CreateScalarKeyFrameAnimation();
+      fade.InsertKeyFrame(1.0f, 0.0f, ease);
+      fade.Duration(duration);
+      glow_.StartAnimation(L"Opacity", fade);
+    }
     for (auto& b : buttons_) {
       if (b.translated) {
         slideHome(b.background);
@@ -1129,6 +1202,10 @@ void ButtonEffects::StopCollapse() {
   const auto stop = [](const wux::UIElement& e) {
     if (e) ElementCompositionPreview::GetElementVisual(e).StopAnimation(L"Translation");
   };
+  try {
+    if (glow_) glow_.StopAnimation(L"Opacity");
+  } catch (...) {
+  }
   for (auto& b : buttons_) {
     try {
       stop(b.background);
@@ -1178,6 +1255,7 @@ void ButtonEffects::LayoutDock() {
     // Canvas y = root y + popHeight_. Bottom edge stays where the real icon's bottom is.
     SetTranslation(b.overlay, b.baseCenter + shift - size / 2, popHeight_ + b.baseBottom - size);
   }
+  PlaceGlow();
 }
 
 void ButtonEffects::Restore() {

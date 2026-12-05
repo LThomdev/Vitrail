@@ -58,7 +58,7 @@ settings.ini). Either way they apply as soon as the file is saved:
 | `PillApps`, `PillWidgets`, `PillTray`, `PillMonitor`, `PillMedia` | `1` = that part is a pill (fully rounded ends), `0` = corners of `CornerRadius`. Apps = the app buttons with Start, Widgets = the weather button, Tray = tray and clock, Monitor and Media = Vitrail's own pills |
 | `CornerRadius` | 0–32 px, for the parts that aren't pills and for the panels |
 | `Inset`, `Padding`, `GroupGap` | gap above and below, space around the icons, gap that splits groups |
-| `Magnify`, `RoundHighlights`, `HoverHighlight`, `ActiveHighlight` | the app button effects below |
+| `Magnify`, `RoundHighlights`, `HoverHighlight`, `ActiveHighlight`, `HoverGlow` | the app button effects below |
 | `StartGlass`, `QuickSettingsGlass` | `1` = the same glass on the Start menu and on Quick Settings (see [below](#start-and-quick-settings-glass)), `0` = Windows' own look |
 
 Settings files from before the pill keys keep their look: `CornerRadius=-1` (round) becomes all
@@ -100,6 +100,10 @@ The app buttons get three changes of their own, also put back on quit and in saf
   still shows it.
 - **No active app highlight** (`ActiveHighlight=0`): the app whose window is in front loses the square
   behind it. Its running indicator (the blue bar) still shows which one it is, and a press still flashes.
+
+- **Hover glow** (`HoverGlow=1`, needs `Magnify` above 0): a soft round light, in the light edge
+  colour (`RimColor`), behind the magnified icon under the pointer. It fades in and out with the
+  magnify and glides to the next icon only as the pointer crosses into its button.
 
 While icons magnify, each app's highlight and running indicator slide along with its icon. Explorer
 clips every button to its own slot, so Vitrail widens that clip sideways while magnifying and puts it

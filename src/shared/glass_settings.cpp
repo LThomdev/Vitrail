@@ -88,6 +88,8 @@ constexpr char kDefaults[] =
     "; Windows' highlight behind the app whose window is in front: 1 = shown, 0 = hidden (the running\r\n"
     "; indicator under it still shows which app it is)\r\n"
     "ActiveHighlight=1\r\n"
+    "; A soft glow behind the magnified icon under the pointer (with Magnify above 0): 1 = on, 0 = off\r\n"
+    "HoverGlow=1\r\n"
     "; The same glass on the Start menu and on Quick Settings (Win+A): 1 = on, 0 = Windows' own look\r\n"
     "StartGlass=1\r\n"
     "QuickSettingsGlass=1\r\n"
@@ -140,6 +142,9 @@ constexpr LaterKey kLaterKeys[] = {
      "; Windows' highlight behind the app whose window is in front: 1 = shown, 0 = hidden (the running\r\n"
      "; indicator under it still shows which app it is)\r\n"
      "ActiveHighlight=1\r\n"},
+    {L"HoverGlow",
+     "; A soft glow behind the magnified icon under the pointer (with Magnify above 0): 1 = on, 0 = off\r\n"
+     "HoverGlow=1\r\n"},
 };
 
 constexpr char kOldCornerComment[] = "; Corner radius in pixels, or -1 for fully rounded pills\r\n";
@@ -236,6 +241,7 @@ GlassSettings GlassSettings::LoadFrom(const std::wstring& path, const wchar_t* s
   s.roundHighlights = ini.Int(L"RoundHighlights", 1, 0, 1) != 0;
   s.hoverHighlight = ini.Int(L"HoverHighlight", 0, 0, 1) != 0;
   s.activeHighlight = ini.Int(L"ActiveHighlight", 1, 0, 1) != 0;
+  s.hoverGlow = ini.Int(L"HoverGlow", 1, 0, 1) != 0;
   s.startGlass = ini.Int(L"StartGlass", 1, 0, 1) != 0;
   s.quickSettingsGlass = ini.Int(L"QuickSettingsGlass", 1, 0, 1) != 0;
   s.Resolve();
@@ -274,6 +280,7 @@ std::vector<std::pair<const wchar_t*, std::wstring>> Values(const GlassSettings&
       {L"StartGlass", g.startGlass ? L"1" : L"0"},
       {L"QuickSettingsGlass", g.quickSettingsGlass ? L"1" : L"0"},
       {L"ActiveHighlight", g.activeHighlight ? L"1" : L"0"},
+      {L"HoverGlow", g.hoverGlow ? L"1" : L"0"},
   };
 }
 

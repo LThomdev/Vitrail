@@ -108,6 +108,8 @@ class ButtonEffects {
   void StopFrames();
   void OnFrame();
   void LayoutDock();
+  void CreateGlow();
+  void PlaceGlow();
   void WidenClip(Button& b);
   void RestoreClip(Button& b);
   void LoadNextIcon();
@@ -155,6 +157,7 @@ class ButtonEffects {
   float popHeight_ = 0;           // overlay height above the taskbar
   wuxc::Primitives::Popup overlay_{nullptr};
   wuxc::Canvas overlayCanvas_{nullptr};
+  wuc::SpriteVisual glow_{nullptr};  // soft light behind the hovered icon (HoverGlow), in the canvas
   HWND overlayWindow_ = nullptr;
   bool loggedRaise_ = false;
   bool dockActive_ = false;
