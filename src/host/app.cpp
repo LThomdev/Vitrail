@@ -9,6 +9,7 @@
 #include "../shared/glass_settings.h"
 #include "../shared/log.h"
 #include "../shared/paths.h"
+#include "flyouts.h"
 #include "icon.h"
 #include "media/media_widget.h"
 #include "monitor/monitor_widget.h"
@@ -25,6 +26,7 @@ constexpr int kKillSwitchHotkeyId = 1;
 constexpr UINT_PTR kReapplyTimer = 1;
 constexpr UINT_PTR kSettingsTimer = 2;
 constexpr UINT_PTR kThemeTimer = 3;
+constexpr UINT_PTR kFlyoutTimer = 4;  // FlyoutStyler's own
 
 enum MenuId : UINT {
   IDM_SAFE_MODE = 100,
@@ -138,6 +140,7 @@ class App {
   void CloseSettingsWindow();
 
   std::unique_ptr<ShellStyler> styler_;
+  std::unique_ptr<FlyoutStyler> flyouts_;  // the glass on Start and Quick Settings
   std::unique_ptr<ui::TaskbarTracker> tracker_;  // shared by the widgets (one per process)
   std::unique_ptr<monitor::MonitorWidget> monitor_;
   std::unique_ptr<media::MediaWidget> media_;
@@ -198,6 +201,8 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
 
   styler_ = std::make_unique<ShellStyler>(hwnd_);
   if (!safe_) styler_->Apply();
+  flyouts_ = std::make_unique<FlyoutStyler>(hwnd_, kFlyoutTimer);
+  if (!safe_) flyouts_->Apply();
 
   // Widgets are Vitrail's own windows, so they run in safe mode too.
   monitor::MonitorSettings::WriteDefaultsIfMissing();
@@ -253,6 +258,7 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   media_.reset();
   monitor_.reset();
   tracker_.reset();
+  flyouts_.reset();
   styler_.reset();
   if (icon_) DestroyIcon(icon_);
   Log(L"Vitrail exited.");
@@ -342,15 +348,38 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
       OnShellDone(static_cast<HRESULT>(wp));
       return 0;
 
+    case WM_VITRAIL_FLYOUT_LOADED:
+      if (flyouts_) {
+        if (safe_) flyouts_->Restore(3000);  // safe mode came on while it was loading
+        else flyouts_->OnLoaded(wp, lp);
+      }
+      return 0;
+
+    case WM_VITRAIL_FLYOUT_EXITED:
+      if (flyouts_) {
+        if (const wchar_t* part = flyouts_->OnExited(wp)) {
+          const std::wstring text = std::wstring(part) +
+                                    L" restarted twice within 5 minutes with the glass on, so it is left as it is "
+                                    L"until Vitrail restarts.";
+          Notify(L"Vitrail", text.c_str());
+        }
+      }
+      return 0;
+
     case WM_TIMER:
       if (wp == kReapplyTimer) {
         KillTimer(hwnd_, kReapplyTimer);
         if (!safe_ && styler_) styler_->Apply();
+      } else if (wp == kFlyoutTimer) {
+        if (flyouts_ && !safe_) flyouts_->OnTimer();
+        else KillTimer(hwnd_, kFlyoutTimer);
       } else if (wp == kSettingsTimer) {
         KillTimer(hwnd_, kSettingsTimer);
         OnSettingsFileChanged();
       } else if (wp == kThemeTimer) {
         KillTimer(hwnd_, kThemeTimer);
+        // Start and Quick Settings fall back to a solid colour that follows the light/dark mode.
+        if (flyouts_ && !safe_) flyouts_->Apply();
         // The tint can follow the light/dark mode and the accent colour: restyle with the new one.
         const auto glass = GlassSettings::Load();
         if (glass.lightTint || glass.tintSource == GlassSettings::TintSource::Accent) {
@@ -411,6 +440,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           Log(L"Restart Explorer requested.");
           KillTimer(hwnd_, kReapplyTimer);
           if (styler_) styler_->Unload(3000);
+          if (flyouts_) flyouts_->NoteExplorerRestart();
           shellApplied_ = false;
           explorerRestartRequested_ = true;  // set first: TaskbarCreated can arrive during the restart
           if (!RestartExplorer()) explorerRestartRequested_ = false;
@@ -539,9 +569,11 @@ void App::SetSafeMode(bool on, SafeReason reason) {
   if (on) {
     KillTimer(hwnd_, kReapplyTimer);
     styler_->Restore(3000);
+    if (flyouts_) flyouts_->Restore(3000);
     shellApplied_ = false;
   } else {
     styler_->Apply();
+    if (flyouts_) flyouts_->Apply();
   }
 }
 
@@ -552,6 +584,7 @@ void App::OnSettingsFileChanged() {
   settingsWriteTime_ = info.ftLastWriteTime;
   Log(L"settings.ini changed. Applying.");
   if (styler_ && !safe_) styler_->Reload();
+  if (flyouts_ && !safe_) flyouts_->Apply();
   UpdateMonitor();
   UpdateMedia();
   const Settings fresh = Settings::Load();
@@ -671,6 +704,7 @@ void App::OnShellDone(HRESULT hr) {
 }
 
 void App::OnTaskbarCreated() {
+  if (flyouts_) flyouts_->NoteExplorerRestart();
   if (explorerRestartRequested_) {
     explorerRestartRequested_ = false;
     if (safe_ || !styler_) return;
@@ -715,6 +749,7 @@ void App::KillSwitch() {
     Log(L"Kill switch: the styling DLL did not answer. Restarting Explorer.");
     RestartExplorer();
   }
+  if (flyouts_) flyouts_->Unload(1500);
   CloseSettingsWindow();
   if (hwnd_) DestroyWindow(hwnd_);
 }
@@ -723,6 +758,9 @@ void App::Quit() {
   KillTimer(hwnd_, kReapplyTimer);
   if (styler_ && !styler_->Restore(5000)) {
     Log(L"Quit: the styling DLL did not confirm the restore. It will restore itself when Vitrail exits.");
+  }
+  if (flyouts_ && !flyouts_->Restore(3000)) {
+    Log(L"Quit: Start or Quick Settings did not confirm the restore. They restore themselves when Vitrail exits.");
   }
   CloseSettingsWindow();
   if (hwnd_) DestroyWindow(hwnd_);

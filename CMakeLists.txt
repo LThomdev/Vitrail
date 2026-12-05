@@ -35,6 +35,7 @@ set(VITRAIL_MONITOR_LIBS gdi32 iphlpapi)
 add_executable(vitrail WIN32
   src/host/main.cpp
   src/host/app.cpp
+  src/host/flyouts.cpp
   src/host/icon.cpp
   src/host/settings.cpp
   src/host/settings_window.cpp
@@ -78,7 +79,21 @@ target_include_directories(vitrail_tap PRIVATE "${VITRAIL_SDK_INCLUDE}/cppwinrt"
 target_compile_options(vitrail_tap PRIVATE /bigobj)
 target_link_libraries(vitrail_tap PRIVATE runtimeobject user32 ole32 oleaut32 shell32 advapi32 dxguid)
 
-add_dependencies(vitrail vitrail_tap)
+# VitrailShell.dll: loaded into the Start menu and Quick Settings by a short-lived window hook, to put
+# the same glass on them.
+add_library(vitrail_shell SHARED
+  src/shell/shell_main.cpp
+  src/shell/shell_controller.cpp
+  src/shell/glass_layer.cpp
+  src/shell/shell.def
+  ${VITRAIL_SHARED}
+)
+set_target_properties(vitrail_shell PROPERTIES OUTPUT_NAME VitrailShell)
+target_include_directories(vitrail_shell PRIVATE "${VITRAIL_SDK_INCLUDE}/cppwinrt")
+target_compile_options(vitrail_shell PRIVATE /bigobj)
+target_link_libraries(vitrail_shell PRIVATE runtimeobject user32 ole32 oleaut32 shell32 advapi32 dxguid)
+
+add_dependencies(vitrail vitrail_tap vitrail_shell)
 
 # Dev tool: prints the monitor's samples to compare them with Task Manager.
 add_executable(monitor_probe src/tools/monitor_probe.cpp ${VITRAIL_MONITOR} src/shared/log.cpp src/shared/paths.cpp)

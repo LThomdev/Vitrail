@@ -149,3 +149,14 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
   - Explorer +1.3 MB and dwm +0.1 MB in these rows, lower than the +25 MB of earlier rows. Those
     earlier baselines were taken in a different Explorer session; this one is comparable only with
     itself.
+- **Milestone 5, Start and Quick Settings glass, measured 2026-12-05 15:4x** (plugged in, battery
+  saver off, acrylic). Private working set, peak of four samples 40 s after opening Start and Quick
+  Settings once; CPU over the 20 s after that. "Without" is freshly restarted shell processes with
+  Vitrail quit; "with" is the same after Vitrail loaded the glass into them.
+  - StartMenuExperienceHost: 91.6 MB without, 92.8 MB with (+1.2 MB). CPU 0 and 0.028%.
+  - ShellHost (Quick Settings): 56.8 MB without, 58.0 MB with (+1.2 MB). CPU 0.006% both.
+  - Vitrail itself: 30.3 MB and 0.033% CPU, inside its usual 20 to 32 MB range. The host side only
+    watches the two processes (wait handles, no polling).
+  - Budget: Vitrail about 30 MB, Explorer's styling DLL about 25 MB (earlier rows), Start and Quick
+    Settings about 2.5 MB: about 58 MB of 80 MB, PASS. The DLL does nothing until a panel opens or
+    the settings change.

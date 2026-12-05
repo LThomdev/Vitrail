@@ -35,6 +35,8 @@ struct GlassSettings {
   int magnify = 100;              // Dock magnify: hovered icon grows by this many percent (0 = off)
   bool roundHighlights = true;    // round highlight behind buttons instead of Windows' rounded square
   bool hoverHighlight = false;    // Windows' lighter highlight while the pointer is over an app
+  bool startGlass = true;         // the same glass on the Start menu
+  bool quickSettingsGlass = true; // and on Quick Settings (Win+A)
 
   // Resolved by Load (and Resolve) from the above, the Windows theme and the accent colour: the tint to
   // draw right now. Renderers use only this.

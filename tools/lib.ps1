@@ -5,6 +5,8 @@ $script:Exe = Join-Path $Root 'build\Release\Vitrail.exe'
 $script:Data = Join-Path $env:LOCALAPPDATA 'Vitrail'
 $script:HostLog = Join-Path $Data 'vitrail.log'
 $script:TapLog = Join-Path $Data 'tap.log'
+$script:ShellLog = Join-Path $Data 'shell.log'
+$script:ShellHosts = @('StartMenuExperienceHost', 'ShellHost')
 
 function Wait-Until([scriptblock]$Condition, [int]$TimeoutMs = 15000) {
     $deadline = [DateTime]::Now.AddMilliseconds($TimeoutMs)
@@ -60,4 +62,21 @@ function Stop-VitrailAll {
         Send-Vitrail '--quit'
         [void](Wait-Until { -not (Get-Process Vitrail -ErrorAction SilentlyContinue) } 10000)
     }
+}
+
+# The shell processes that have VitrailShell.dll loaded (Start, Quick Settings).
+function Get-ShellDllHosts {
+    Get-Process $ShellHosts -ErrorAction SilentlyContinue |
+        Where-Object { $_.Modules | Where-Object { $_.ModuleName -eq 'VitrailShell.dll' } }
+}
+
+# Ends the shell processes holding VitrailShell.dll (Windows starts them again within seconds, as
+# they were), so the DLL file can be rebuilt.
+function Stop-ShellDllHosts {
+    $held = @(Get-ShellDllHosts)
+    foreach ($p in $held) { Stop-Process -Id $p.Id -Force }
+    if ($held.Count) {
+        [void](Wait-Until { @(Get-Process $ShellHosts -ErrorAction SilentlyContinue).Count -eq $ShellHosts.Count } 15000)
+    }
+    $held.Count
 }

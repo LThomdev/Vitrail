@@ -15,8 +15,8 @@ Memory and CPU results per milestone are in [docs/measurements.md](docs/measurem
 | 1 | Glass pills on the taskbar | done |
 | 2 | System monitor pill | done |
 | 3 | Media widget and volume mixer | done |
+| 5 | Start menu and Quick Settings glass (done before 4) | done |
 | 4 | Clipboard history and notepad | next |
-| 5 | Start menu and flyout glass | |
 
 ## Build
 
@@ -59,6 +59,7 @@ settings.ini). Either way they apply as soon as the file is saved:
 | `CornerRadius` | 0–32 px, for the parts that aren't pills and for the panels |
 | `Inset`, `Padding`, `GroupGap` | gap above and below, space around the icons, gap that splits groups |
 | `Magnify`, `RoundHighlights`, `HoverHighlight` | the app button effects below |
+| `StartGlass`, `QuickSettingsGlass` | `1` = the same glass on the Start menu and on Quick Settings (see [below](#start-and-quick-settings-glass)), `0` = Windows' own look |
 
 Settings files from before the pill keys keep their look: `CornerRadius=-1` (round) becomes all
 pills with a 12 px radius for the panels, and a fixed radius turns every pill key off. Presets saved
@@ -215,10 +216,43 @@ Details:
 - `tools/media-test.html` plays three minutes of silence with a title, artist and cover, for testing
   without sound. Open it with `#second` for a second session.
 
+## Start and Quick Settings glass
+
+The Start menu and Quick Settings (Win+A) get the same tint, rim light, outline and corner radius as
+the taskbar. Each has an on/off switch in the settings window (`StartGlass`, `QuickSettingsGlass`).
+
+How it works:
+
+- Both are XAML, in their own processes (`StartMenuExperienceHost.exe` and `ShellHost.exe`). XAML
+  Diagnostics, which styles the taskbar, refuses those processes. Instead Vitrail sets a
+  `WH_GETMESSAGE` hook on their threads for a few seconds, which makes Windows load
+  `VitrailShell.dll` into them. The DLL keeps itself loaded and the hook is removed. No admin rights
+  are needed, and nothing is written outside Vitrail's own folder.
+- On the XAML thread the DLL finds the panels Windows draws with acrylic: Start's main panel and the
+  side panel (`#AcrylicBorder`), Quick Settings' tiles (`#ControlCenterRegion`) and its media controls
+  (`#MediaTransportControlsRegion`). Only those named panels are changed.
+- The blur stays Windows' own. In these processes only the acrylic brushes Windows created actually
+  blur: a new acrylic brush shows its solid fallback colour (Start's window is never the active one),
+  and a Composition backdrop brush draws black. So the DLL sets the tint of Windows' brush to zero
+  and lays Vitrail's tint, rim light and outline over it. The extra Gaussian blur therefore doesn't
+  apply here, and `Blur=none` makes the panels transparent without blur.
+- It puts everything back exactly as it was on quit, in safe mode, when Vitrail dies, and when the
+  glass is switched off. The kill switch also unloads the DLL. If one of the processes doesn't
+  answer, Vitrail ends it, and Windows starts it again within a second or two as it was.
+- If Start or Quick Settings restarts twice within 5 minutes with the glass on, Vitrail leaves that
+  part alone until it restarts (Explorer restarts take Start with them; those don't count). When
+  one of them restarts for any other reason, the glass goes on the new process after 3 seconds.
+- The DLL adds about 1 MB to each process and uses no CPU when idle: it works only when the panel
+  opens or the settings change. Its log is `shell.log`.
+- Notifications and the calendar aren't styled. They run sandboxed, and loading the DLL there would
+  need Vitrail's folder to be readable by sandboxed apps.
+
 ## Safety
 
 - **Kill switch:** Ctrl+Alt+Shift+F12 (or `Vitrail.exe --kill`, or the tray menu) restores the shell,
-  unloads the DLL from Explorer, and quits. If the DLL doesn't answer within 1.5 s, it restarts Explorer.
+  unloads the DLLs from Explorer, Start and Quick Settings, and quits. If the taskbar DLL doesn't answer
+  within 1.5 s, it restarts Explorer; if Start or Quick Settings doesn't, it ends that process (Windows
+  starts it again as it was).
   The hotkey can be changed in `settings.ini` (`[KillSwitch] Modifiers`, `VirtualKey`).
 - **Safe mode** makes no shell changes. Start it with `Vitrail.exe --safe`, hold Shift while Vitrail
   starts, or tick "Safe mode" in the tray menu (remembered).

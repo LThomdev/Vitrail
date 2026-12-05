@@ -32,6 +32,14 @@ inline constexpr UINT WM_TAP_DUMP = WM_APP + 22;    // write the taskbar's visua
 inline constexpr UINT WM_TAP_ATTACH = WM_APP + 23;  // wParam = host pid: follow this host and apply the style
 inline constexpr UINT WM_TAP_DETACH = WM_APP + 24;  // restore the taskbar and go dormant (quit, safe mode)
 
+// VitrailShell.dll puts the glass on the Start menu (StartMenuExperienceHost.exe) and Quick Settings
+// (ShellHost.exe). XAML Diagnostics refuses those processes, so the host loads it with a short-lived
+// WH_GETMESSAGE hook (export "ShellHook"); the DLL then keeps itself loaded. It creates a message-only
+// window of this class on each XAML thread, and takes the same WM_TAP_RELOAD / ATTACH / DETACH /
+// UNLOAD messages as the taskbar DLL. Until the first WM_TAP_ATTACH it changes nothing.
+inline constexpr wchar_t kShellWindowClass[] = L"Vitrail.Shell";
+inline constexpr char kShellHookExport[] = "ShellHook";
+
 // Initialization data passed through InitializeXamlDiagnosticsEx: "host=<pid>".
 // The DLL watches that process and restores the taskbar by itself if the host dies.
 

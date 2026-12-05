@@ -314,6 +314,36 @@ process list is only queried while its panel is open.
   because the host backdrop is gone and only the light tint was left. Panels now draw a solid
   background in that case, like Windows' flyouts; pills stay see-through to match the taskbar.
 
+## 4f. Findings during milestone 5 (Start and Quick Settings, build 26300)
+
+- **Processes:** Start is `StartMenuExperienceHost.exe` (packaged, not sandboxed, medium integrity;
+  UWP XAML in `System32\Windows.UI.Xaml.dll` plus WinUI 2 and React Native). Its search box is a
+  separate process, `SearchHost.exe`, which takes the focus when Start opens. Quick Settings is a
+  XAML island (`ControlCenterWindow`) in `ShellHost.exe`, started by `sihost.exe`. Notifications and
+  the calendar are in `ShellExperienceHost.exe`, which runs sandboxed (AppContainer, low integrity).
+  Windows restarts Start and ShellHost within a second or two when they end, and an Explorer restart
+  takes Start with it.
+- **XAML Diagnostics is refused:** `InitializeXamlDiagnosticsEx` returns `0x80070490`
+  (`ERROR_NOT_FOUND`) for Start and ShellHost, called from outside and from inside the process alike,
+  with any endpoint name.
+- **What works:** a `WH_GETMESSAGE` hook set on the target's GUI threads loads the DLL (no admin).
+  On the XAML thread the tree is reachable directly: `Window::Current().Content()` for Start; for the
+  island, `FocusManager::GotFocus` hands over an element when Quick Settings opens, and its root is
+  found by walking up `VisualTreeHelper::GetParent`. There is no tree-change subscription without
+  XAML Diagnostics, so the DLL checks its panels when the panel opens (focus, window activation) and
+  when a panel unloads.
+- **Start's window is hidden from enumeration:** `EnumWindows` and `EnumThreadWindows` don't return
+  Start's `CoreWindow` (`WindowFromPoint` does while it is open), so the hook goes on every GUI
+  thread of the process (`GetGUIThreadInfo` succeeds) rather than on one window's thread.
+- **Blur:** a new `AcrylicBrush` (HostBackdrop) created in Start shows its fallback colour, and a
+  Composition `HostBackdropBrush` draws black. Windows' own acrylic brushes in those panels do blur.
+  The likely reason is that XAML decides whether acrylic may blur from the window's activation, and
+  Start's window is never the active one (Search is). So Vitrail keeps Windows' brushes, sets their
+  `TintOpacity` and `TintLuminosityOpacity` to 0 and lays its own tint and rim light over them. No
+  extra Gaussian blur is possible there.
+- **Unloading:** after revoking its event handlers and removing its elements, the DLL drops the
+  reference it took on itself with `FreeLibraryAndExitThread`. Tested: both processes kept running.
+
 ## 5. Proposed milestones (after the choice)
 
 0. Skeleton: tray icon, settings file, kill switch hotkey, safe mode, measurement script.

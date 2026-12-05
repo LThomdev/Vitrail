@@ -85,6 +85,9 @@ constexpr char kDefaults[] =
     "RoundHighlights=1\r\n"
     "; Windows' lighter highlight when the pointer is over an app: 1 = shown, 0 = hidden\r\n"
     "HoverHighlight=0\r\n"
+    "; The same glass on the Start menu and on Quick Settings (Win+A): 1 = on, 0 = Windows' own look\r\n"
+    "StartGlass=1\r\n"
+    "QuickSettingsGlass=1\r\n"
     "\r\n";
 
 // Keys added after the first release, with their comments: inserted into an existing [Glass] section.
@@ -126,6 +129,10 @@ constexpr LaterKey kLaterKeys[] = {
      "PillTray={P}\r\n"
      "PillMonitor={P}\r\n"
      "PillMedia={P}\r\n"},
+    {L"StartGlass",
+     "; The same glass on the Start menu and on Quick Settings (Win+A): 1 = on, 0 = Windows' own look\r\n"
+     "StartGlass=1\r\n"
+     "QuickSettingsGlass=1\r\n"},
 };
 
 constexpr char kOldCornerComment[] = "; Corner radius in pixels, or -1 for fully rounded pills\r\n";
@@ -221,6 +228,8 @@ GlassSettings GlassSettings::LoadFrom(const std::wstring& path, const wchar_t* s
   s.magnify = ini.Int(L"Magnify", s.magnify, 0, 150);
   s.roundHighlights = ini.Int(L"RoundHighlights", 1, 0, 1) != 0;
   s.hoverHighlight = ini.Int(L"HoverHighlight", 0, 0, 1) != 0;
+  s.startGlass = ini.Int(L"StartGlass", 1, 0, 1) != 0;
+  s.quickSettingsGlass = ini.Int(L"QuickSettingsGlass", 1, 0, 1) != 0;
   s.Resolve();
   return s;
 }
@@ -254,6 +263,8 @@ std::vector<std::pair<const wchar_t*, std::wstring>> Values(const GlassSettings&
       {L"Magnify", std::to_wstring(g.magnify)},
       {L"RoundHighlights", g.roundHighlights ? L"1" : L"0"},
       {L"HoverHighlight", g.hoverHighlight ? L"1" : L"0"},
+      {L"StartGlass", g.startGlass ? L"1" : L"0"},
+      {L"QuickSettingsGlass", g.quickSettingsGlass ? L"1" : L"0"},
   };
 }
 

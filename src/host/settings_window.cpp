@@ -212,6 +212,14 @@ std::wstring PageXaml() {
              Row(nullptr, L"Hover highlight", L"Windows' lighter highlight while the pointer is over an app.",
                  ToggleXaml(L"HoverHighlightToggle"))});
 
+  x += Card(L"Start and Quick Settings",
+            {Row(nullptr, L"Glass on Start",
+                 L"The same tint, rim light, outline and corners as the taskbar, on Windows' own blur (the extra "
+                 L"blur can't apply there).",
+                 ToggleXaml(L"StartGlassToggle")),
+             Row(nullptr, L"Glass on Quick Settings", L"The panel that opens with Win+A.",
+                 ToggleXaml(L"QuickSettingsGlassToggle"))});
+
   x += Card(L"System monitor",
             {Row(nullptr, L"Show the monitor pill", L"CPU, memory and network on the taskbar.",
                  ToggleXaml(L"MonitorToggle")),
@@ -643,6 +651,8 @@ void SettingsWindow::Wire() {
   WireSlider(L"Magnify", [this](int v) { glass_.magnify = v; });
   WireToggle(L"RoundHighlightsToggle", [this](bool on) { glass_.roundHighlights = on; });
   WireToggle(L"HoverHighlightToggle", [this](bool on) { glass_.hoverHighlight = on; });
+  WireToggle(L"StartGlassToggle", [this](bool on) { glass_.startGlass = on; });
+  WireToggle(L"QuickSettingsGlassToggle", [this](bool on) { glass_.quickSettingsGlass = on; });
 
   WireToggle(L"MonitorToggle", [this](bool on) { other_.monitorOn = on; });
   Find<wuxc::ComboBox>(L"MonitorPosBox").SelectionChanged([this](const auto& sender, const auto&) {
@@ -761,6 +771,8 @@ void SettingsWindow::ShowValues() {
   Find<wuxc::Slider>(L"Magnify").Value(glass_.magnify);
   Find<wuxc::ToggleSwitch>(L"RoundHighlightsToggle").IsOn(glass_.roundHighlights);
   Find<wuxc::ToggleSwitch>(L"HoverHighlightToggle").IsOn(glass_.hoverHighlight);
+  Find<wuxc::ToggleSwitch>(L"StartGlassToggle").IsOn(glass_.startGlass);
+  Find<wuxc::ToggleSwitch>(L"QuickSettingsGlassToggle").IsOn(glass_.quickSettingsGlass);
   Find<wuxc::ToggleSwitch>(L"MonitorToggle").IsOn(other_.monitorOn);
   Find<wuxc::ComboBox>(L"MonitorPosBox").SelectedIndex(other_.monitorPos);
   Find<wuxc::ToggleSwitch>(L"MonitorFoldedToggle").IsOn(other_.monitorFolded);
