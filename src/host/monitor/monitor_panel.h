@@ -29,6 +29,7 @@ class MonitorPanel : public ui::GlassWindow {
 
  protected:
   float CornerRadius(float widthDip, float heightDip) const override;
+  bool SolidWithoutBlur() const override { return true; }
   void DrawContent(ID2D1DeviceContext* dc, float widthDip, float heightDip) override;
   LRESULT OnMessage(UINT msg, WPARAM wp, LPARAM lp) override;
 

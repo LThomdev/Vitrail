@@ -12,6 +12,9 @@ enum class Align { Left, Right, Center };
 // single line, vertically centered, trimmed with an ellipsis.
 winrt::com_ptr<IDWriteTextFormat> MakeTextFormat(float sizeDip, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL);
 
+// Segoe Fluent Icons (Segoe MDL2 Assets where it is missing), centered both ways.
+winrt::com_ptr<IDWriteTextFormat> MakeIconFormat(float sizeDip);
+
 float MeasureText(IDWriteTextFormat* format, std::wstring_view text);
 
 // Draws `text` inside the box (x, y, width, height), aligned horizontally, centered vertically.

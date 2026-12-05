@@ -25,6 +25,9 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-05 02:32 | Settings window (closed), idle | 60 | 1 | 20.1 (20.1) | 0.029 | 24.8 | 6.2 | explorer 0.055% (baseline 0.011%), dwm 0.072% (baseline 0.056%) | 45.1 | PASS |
 | 2026-12-05 02:34 | Settings window open, idle | 60 | 2 | 57.8 (57.9) | 0.035 | 24.4 | 6.7 | explorer 0.033% (baseline 0.011%), dwm 0.127% (baseline 0.056%) | 81.9 | FAIL |
 | 2026-12-05 03:44 | Pill fold, Task Manager click, battery-saver glass | 60 | 1 | 20.1 (20.1) | 0.026 | 40.1 | 17.6 | explorer 0.04% (baseline 0.011%), dwm 0.104% (baseline 0.056%) | 60.1 | PASS |
+| 2026-12-05 04:24 | M3 media widget, nothing playing (pill hidden) | 60 | 1 | 20.3 (20.4) | 0.013 | 1.3 | 0.1 | explorer 0.017% (baseline 0.029%), dwm 0.087% (baseline 0.081%) | 21.4 | PASS |
+| 2026-12-05 04:25 | M3 media widget, track playing (pill shown, panel closed) | 60 | 1 | 21.3 (21.4) | 0.015 | 1.2 | -0.7 | explorer 0.017% (baseline 0.029%), dwm 0.074% (baseline 0.081%) | 22.4 | PASS |
+| 2026-12-05 04:26 | M3 media panel open (mixer refresh each second) | 40 | 1 | 38.7 (38.7) | 0.033 | -1.4 | 3.0 | explorer 0.03% (baseline 0.029%), dwm 0.124% (baseline 0.081%) | 38.7 | PASS |
 
 ## Notes
 
@@ -122,3 +125,27 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
   - test-buttons failed its magnify size checks once in this session: with battery saver on the
     pills have no blur, so whatever is behind the taskbar shows through, and the pixel measurement
     counted it (the unmagnified icon "measured" 51 px on a 48 px bar). The rerun passed 12 of 12.
+- **Milestone 3, media widget and volume mixer, measured 2026-12-05 04:2x** (plugged in, battery
+  saver off). Baseline taken 6.5 minutes after an Explorer restart, with Vitrail quit.
+  - Nothing playing (pill hidden): Vitrail 20.3 MB and 0.013% CPU, the same as before M3 (20.1 MB).
+    The media session events are push notifications; nothing polls.
+  - Track playing, pill shown, panel closed: 21.3 MB (+1 MB for the pill, its cover and the session
+    objects) and 0.015% CPU.
+  - Panel open: 38.7 MB and 0.033% CPU (the mixer is read once a second). The 04:26 row was taken
+    with the first version, which got app icons through `SHGetFileInfo`. That loaded the shell's icon
+    machinery (comctl32, thumbcache, urlmon and others) into Vitrail and kept it after the panel
+    closed: memory stayed at 38 to 40 MB. Icons now come from the program files themselves
+    (`PrivateExtractIcons`), and the Core Audio objects are released when the panel closes. Measured
+    again with that change from the same starting point (32.2 MB with the pill shown): panel open
+    37.1 MB, closed 37.0 MB, open and closed a second time 38.1 MB. So the panel's lasting cost is
+    about 5 MB; what it keeps is mostly the graphics driver's memory for drawing a larger window. A
+    DXGI `Trim` when the panel closed gave nothing back, so it was not kept.
+  - Vitrail's own figure about 30 to 70 seconds after starting varies between runs with the same
+    settings: 20.3, 20.5, 30.1 and 30.2 MB with nothing playing, 31.8 and 32.2 MB with a track
+    playing. What decides it wasn't found; it isn't the media widget, which was idle in four of
+    those starts. The highest figure seen with the current code is 38.1 MB, after opening the media
+    panel twice (40.0 MB with the first version's shell icons). With Explorer's +25 MB for the
+    styling DLL measured in earlier rows, that is about 63 MB of 80 MB.
+  - Explorer +1.3 MB and dwm +0.1 MB in these rows, lower than the +25 MB of earlier rows. Those
+    earlier baselines were taken in a different Explorer session; this one is comparable only with
+    itself.

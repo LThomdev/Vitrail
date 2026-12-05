@@ -72,6 +72,9 @@ class TaskbarStyler {
   std::vector<Pill> pills_;
   std::vector<wf::Rect> baseRects_;      // where the pills go before any Dock magnify spread
   mutable bool lastPillIsTray_ = false;  // the last of baseRects_ is the tray's pill
+  mutable float widgetsEdge_ = 0;        // right edge of the Widgets button's pill (DIPs), 0 = none
+  int reportedEdge_ = -2;                // last edge sent to the host, in pixels
+  void ReportWidgetsEdge();
   wuxm::Brush blurBrush_{nullptr};
   wuxm::Brush tintBrush_{nullptr};
   wuxm::Brush rimBrush_{nullptr};

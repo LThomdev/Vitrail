@@ -280,6 +280,35 @@ process list is only queried while its panel is open.
     auto-hide taskbar never hides while the desktop is in front. Bring another window to the front
     before testing auto-hide.
 
+## 4e. Findings during milestone 3 (media widget)
+
+- **Media sessions without admin or package identity:** `GlobalSystemMediaTransportControlsSessionManager`
+  works from an unpackaged desktop process. Its async calls must not be waited on from the UI
+  thread (C++/WinRT refuses to block an STA), so Vitrail attaches a `Completed` handler, and every
+  event (sessions changed, current session changed, media properties, playback info, timeline)
+  only posts a message to the pill window. Bursts of events are coalesced into one refresh.
+- **Covers:** `TryGetMediaPropertiesAsync().Thumbnail()` is a stream reference.
+  `CreateStreamOverRandomAccessStream` plus WIC decodes it, scaled to 192 px premultiplied BGRA, on
+  the worker thread that delivers the properties. Only the current track's cover is kept.
+- **Position:** the timeline gives a position and the time it was taken (`LastUpdatedTime`). Vitrail
+  extrapolates while playing and clamps to the end, so an app that loops without reporting a new
+  position (the test page after a seek does this) shows the end until it reports again.
+- **App names:** a session gives an app ID (an AUMID, or an exe name for some desktop apps).
+  `shell:AppsFolder\<id>` through `SHCreateItemInKnownFolder` gives the Start menu name; the exe
+  name without extension is the fallback.
+- **Volume mixer:** Core Audio's `IAudioSessionManager2` on the default render device lists each
+  app's audio sessions with `ISimpleAudioVolume`. Apps such as browsers open several sessions, so
+  rows are grouped by process image path and a change is applied to all of them. Names come from
+  the exe's `FileDescription`, icons from the exe with `PrivateExtractIcons` (`SHGetFileInfo` loaded the shell's icon machinery
+  into Vitrail for good; see docs/measurements.md). The master row is `IAudioEndpointVolume`.
+  All of this is read only while the panel is open.
+- **Next to the Widgets button:** the tracker can't see inside the taskbar's XAML, so the styling DLL
+  reports the right edge of `Taskbar.AugmentedEntryPointButton` (the Widgets button, when it is on
+  the left third of the bar) to the host with `WM_APP+10`.
+- **Battery saver:** under battery saver the panels' text was hard to read over busy windows,
+  because the host backdrop is gone and only the light tint was left. Panels now draw a solid
+  background in that case, like Windows' flyouts; pills stay see-through to match the taskbar.
+
 ## 5. Proposed milestones (after the choice)
 
 0. Skeleton: tray icon, settings file, kill switch hotkey, safe mode, measurement script.

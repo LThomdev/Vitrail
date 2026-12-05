@@ -132,6 +132,10 @@ void GlassWindow::BuildBackdrop() {
   const auto compositor = Composition::Get().Compositor();
   const bool available = BackdropAvailable();
   LogBackdrop(available);
+  if (available != blurAvailable_) {
+    blurAvailable_ = available;
+    if (SolidWithoutBlur()) Draw();
+  }
   if (!available) {
     backdrop_.Brush(nullptr);
     return;
@@ -241,7 +245,13 @@ void GlassWindow::Draw() {
   const D2D1_ROUNDED_RECT shape{D2D1::RectF(0, 0, w, h), radius, radius};
 
   winrt::com_ptr<ID2D1SolidColorBrush> brush;
-  dc->CreateSolidColorBrush(FromArgb(glass_.tint), brush.put());
+  if (!blurAvailable_ && SolidWithoutBlur()) {
+    dc->CreateSolidColorBrush(lightTheme_ ? D2D1::ColorF(0xF3F3F3) : D2D1::ColorF(0x202020), brush.put());
+    dc->FillRoundedRectangle(shape, brush.get());
+    brush->SetColor(FromArgb(glass_.tint));
+  } else {
+    dc->CreateSolidColorBrush(FromArgb(glass_.tint), brush.put());
+  }
   dc->FillRoundedRectangle(shape, brush.get());
   if (highlight_ > 0) {
     brush->SetColor(lightTheme_ ? D2D1::ColorF(0xFFFFFF, 0.25f * highlight_) : D2D1::ColorF(0xFFFFFF, 0.08f * highlight_));

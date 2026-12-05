@@ -220,6 +220,7 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
 
   // App area: every button of the repeater, grouped where they are close together.
   std::vector<std::pair<float, float>> spans;
+  widgetsEdge_ = 0;
   const int n = wuxm::VisualTreeHelper::GetChildrenCount(repeater_);
   for (int i = 0; i < n; ++i) {
     const auto item = wuxm::VisualTreeHelper::GetChild(repeater_, i).try_as<wux::FrameworkElement>();
@@ -232,6 +233,10 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
       // highlights slide apart (PlacePills widens the pill to follow them).
       const float shift = target ? effects_.ShiftOf(item) : 0.0f;
       spans.emplace_back(x0 - shift, x1 - shift);
+      // The Widgets (weather) button at the left end: Vitrail's media pill goes just after its pill.
+      if (x0 < width / 3 && winrt::get_class_name(item) == L"Taskbar.AugmentedEntryPointButton") {
+        widgetsEdge_ = std::min(width, x1 + pad);
+      }
     }
   }
   std::sort(spans.begin(), spans.end());
@@ -266,6 +271,7 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
 bool TaskbarStyler::Apply(const GlassSettings& settings) {
   if (!backgroundGrid_ && !FindParts()) return false;
   settings_ = settings;
+  reportedEdge_ = -2;  // tell a newly attached host where the Widgets pill ends
 
   // Rebuild pills from scratch so new brushes take effect.
   if (host_) {
@@ -323,6 +329,19 @@ void TaskbarStyler::UpdateLayout() {
     effects_.Restore();
   }
   PlacePills();
+  ReportWidgetsEdge();
+}
+
+void TaskbarStyler::ReportWidgetsEdge() {
+  const auto root = backgroundGrid_.XamlRoot();
+  const double scale = root ? root.RasterizationScale() : 1.0;
+  const float originX = backgroundGrid_.TransformToVisual(nullptr).TransformPoint({0, 0}).X;
+  const int edge = widgetsEdge_ > 0 ? static_cast<int>(std::lround((originX + widgetsEdge_) * scale)) : 0;
+  if (edge == reportedEdge_) return;
+  if (HWND host = FindWindowW(kMainWindowClass, nullptr)) {
+    PostMessageW(host, WM_VITRAIL_WIDGETS_EDGE, static_cast<WPARAM>(edge), 0);
+    reportedEdge_ = edge;
+  }
 }
 
 // Places each pill at its natural rectangle, except the app pill under a Dock magnify, which widens

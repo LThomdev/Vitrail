@@ -10,10 +10,12 @@
 #include "../shared/log.h"
 #include "../shared/paths.h"
 #include "icon.h"
+#include "media/media_widget.h"
 #include "monitor/monitor_widget.h"
 #include "settings.h"
 #include "settings_window.h"
 #include "shell.h"
+#include "ui/taskbar_tracker.h"
 
 namespace vitrail {
 namespace {
@@ -130,11 +132,16 @@ class App {
 
   void OnSettingsFileChanged();
   void UpdateMonitor();
+  void UpdateMedia();
+  void PositionWidgets();
   void OpenSettingsWindow();
   void CloseSettingsWindow();
 
   std::unique_ptr<ShellStyler> styler_;
+  std::unique_ptr<ui::TaskbarTracker> tracker_;  // shared by the widgets (one per process)
   std::unique_ptr<monitor::MonitorWidget> monitor_;
+  std::unique_ptr<media::MediaWidget> media_;
+  int widgetsEdge_ = -1;  // where the Widgets pill ends (from VitrailTap.dll), -1 = not known
   FILETIME settingsWriteTime_{};
   bool shellApplied_ = false;  // the DLL confirmed it is running in the current explorer.exe
   HINSTANCE instance_ = nullptr;
@@ -194,7 +201,10 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
 
   // Widgets are Vitrail's own windows, so they run in safe mode too.
   monitor::MonitorSettings::WriteDefaultsIfMissing();
+  media::MediaSettings::WriteDefaultsIfMissing();
+  tracker_ = std::make_unique<ui::TaskbarTracker>([this] { PositionWidgets(); });
   UpdateMonitor();
+  UpdateMedia();
 
   std::wstring startupNote;
   if (safe_ && safeReason_ != SafeReason::Setting) {
@@ -240,7 +250,9 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   }
   if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
 
+  media_.reset();
   monitor_.reset();
+  tracker_.reset();
   styler_.reset();
   if (icon_) DestroyIcon(icon_);
   Log(L"Vitrail exited.");
@@ -264,11 +276,18 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
     Log(L"TaskbarCreated received (Explorer started or restarted). Re-adding the tray icon.");
     AddTrayIcon();
     OnTaskbarCreated();
-    if (monitor_) monitor_->OnTaskbarCreated();
+    widgetsEdge_ = -1;  // the new Explorer's DLL reports it again
+    if (media_) media_->SetWidgetsEdge(-1);
+    if (tracker_) tracker_->Reattach();
     return 0;
   }
 
   switch (msg) {
+    case WM_VITRAIL_WIDGETS_EDGE:
+      widgetsEdge_ = static_cast<int>(wp);
+      if (media_) media_->SetWidgetsEdge(widgetsEdge_);
+      return 0;
+
     case WM_VITRAIL_TRAY:
       switch (LOWORD(lp)) {
         case WM_CONTEXTMENU:
@@ -338,6 +357,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           Log(L"Windows theme or accent colour changed. Applying the tint for it.");
           if (styler_ && !safe_) styler_->Reload();
           UpdateMonitor();
+          UpdateMedia();
         }
       }
       return 0;
@@ -533,6 +553,7 @@ void App::OnSettingsFileChanged() {
   Log(L"settings.ini changed. Applying.");
   if (styler_ && !safe_) styler_->Reload();
   UpdateMonitor();
+  UpdateMedia();
   const Settings fresh = Settings::Load();
   if (fresh.startWithWindows != settings_.startWithWindows) ApplyStartWithWindows(fresh.startWithWindows);
   settings_.startWithWindows = fresh.startWithWindows;
@@ -572,14 +593,42 @@ void App::UpdateMonitor() {
   if (!settings.enabled) {
     if (monitor_) Log(L"System monitor turned off in settings.ini.");
     monitor_.reset();
-    return;
-  }
-  if (monitor_) {
+  } else if (monitor_) {
     monitor_->ApplySettings(settings, glass);
+  } else {
+    monitor_ = std::make_unique<monitor::MonitorWidget>(settings, glass, *tracker_);
+    if (!monitor_->Ok()) monitor_.reset();
+  }
+  PositionWidgets();
+}
+
+void App::UpdateMedia() {
+  const auto settings = media::MediaSettings::Load();
+  if (!settings.enabled) {
+    if (media_) Log(L"Media widget turned off in settings.ini.");
+    media_.reset();
     return;
   }
-  monitor_ = std::make_unique<monitor::MonitorWidget>(settings, glass);
-  if (!monitor_->Ok()) monitor_.reset();
+  const auto glass = GlassSettings::Load();
+  if (media_) {
+    media_->ApplySettings(settings, glass);
+    return;
+  }
+  media_ = std::make_unique<media::MediaWidget>(settings, glass, *tracker_);
+  if (!media_->Ok()) {
+    media_.reset();
+    return;
+  }
+  media_->SetWidgetsEdge(widgetsEdge_);
+  PositionWidgets();
+}
+
+// The monitor pill first: the media pill keeps clear of it.
+void App::PositionWidgets() {
+  if (monitor_) monitor_->Position();
+  RECT monitorPill{};
+  const bool shown = monitor_ && monitor_->PillRect(monitorPill);
+  if (media_) media_->Position(shown ? &monitorPill : nullptr);
 }
 
 void App::OnShellDone(HRESULT hr) {

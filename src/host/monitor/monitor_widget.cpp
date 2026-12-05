@@ -29,7 +29,9 @@ void OpenTaskManager() {
 
 }  // namespace
 
-MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSettings& glass) : settings_(settings) {
+MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSettings& glass,
+                             const ui::TaskbarTracker& tracker)
+    : settings_(settings) {
   try {
     if (!pill_.Create() || !panel_.Create()) return;
     pill_.SetGlass(glass);
@@ -47,18 +49,19 @@ MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSetting
     };
     panel_.onClosed = [this] { panelClosedAt_ = GetTickCount64(); };
     sampler_ = std::make_unique<Sampler>(pill_.hwnd(), WM_MONITOR_SAMPLE);
-    tracker_ = std::make_unique<ui::TaskbarTracker>([this] { Position(); });
+    tracker_ = &tracker;
     ok_ = true;
-    Position();  // the tracker's first report came while tracker_ was still being assigned
+    Position();
     Log(L"System monitor started.");
   } catch (...) {
     Log(L"The system monitor could not start (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
   }
 }
 
-MonitorWidget::~MonitorWidget() {
-  tracker_.reset();
-  sampler_.reset();
+MonitorWidget::~MonitorWidget() { sampler_.reset(); }
+
+bool MonitorWidget::PillRect(RECT& rect) const {
+  return ok_ && pill_.IsShown() && GetWindowRect(pill_.hwnd(), &rect);
 }
 
 void MonitorWidget::ApplySettings(const MonitorSettings& settings, const GlassSettings& glass) {
@@ -68,10 +71,6 @@ void MonitorWidget::ApplySettings(const MonitorSettings& settings, const GlassSe
   panel_.SetGlass(glass);
   loggedNoRoom_ = false;
   Position();
-}
-
-void MonitorWidget::OnTaskbarCreated() {
-  if (tracker_) tracker_->Reattach();
 }
 
 void MonitorWidget::OnSample() {

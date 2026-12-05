@@ -14,8 +14,8 @@ Memory and CPU results per milestone are in [docs/measurements.md](docs/measurem
 | 0 | Tray icon, settings, kill switch, safe mode, measurement and test scripts | done |
 | 1 | Glass pills on the taskbar | done |
 | 2 | System monitor pill | done |
-| 3 | Media widget and volume mixer | next |
-| 4 | Clipboard history and notepad | |
+| 3 | Media widget and volume mixer | done |
+| 4 | Clipboard history and notepad | next |
 | 5 | Start menu and flyout glass | |
 
 ## Build
@@ -121,8 +121,8 @@ once, and a preview at the top shows the glass over a colourful background.
   your own. "Save" stores the current look under a name in `%LOCALAPPDATA%\Vitrail\presets.ini`; your
   presets show with "(yours)" and can be deleted. A preset sets the glass, colours and shape only:
   magnify, the highlights and the monitor stay as they are.
-- **Glass, Colour, Shape, Taskbar icons, System monitor:** every key in the table above, plus the
-  monitor's `Enabled` and `Position`. Colours open a picker with a spectrum, transparency and a hex box.
+- **Glass, Colour, Shape, Taskbar icons, System monitor, Media:** every key in the table above, plus
+  the monitor's `Enabled`, `Position` and `Folded`, and `[Media] Enabled`. Colours open a picker with a spectrum, transparency and a hex box.
 - **Startup:** Start with Windows and Start in tray, both on by default (`[General] StartWithWindows`,
   `StartInTray`). Start with Windows adds a `Vitrail` value to
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` that points at the running `Vitrail.exe`;
@@ -155,9 +155,10 @@ closes the panel.
   `Folded` (1 or 0). The pill uses the `[Glass]` settings too.
 - **Battery saver and transparency effects.** While battery saver is on, or transparency effects are
   off in Windows' settings, Windows gives no blurred backdrop to normal windows (it comes out black)
-  and the taskbar's own glass loses its blur. The pill and panel then drop their blur too and show
-  just the tint, so they still match the taskbar pills. The blur comes back by itself when battery
-  saver turns off.
+  and the taskbar's own glass loses its blur. The pills then drop their blur too and show just the
+  tint, so they still match the taskbar pills. The panels (monitor and media) get a solid dark or
+  light background instead, as Windows' own flyouts do, so their text stays readable over busy
+  windows. The blur comes back by itself when battery saver turns off.
 - How the values are read, with no admin rights and no performance counters:
   - CPU: `GetSystemTimes`. This matches Task Manager's "% Processor Time" in Performance Monitor,
     not its "Utility" number, which also counts turbo frequency and can read higher.
@@ -169,6 +170,44 @@ closes the panel.
 - The process list is only read while the panel is open, once a second, on a worker thread. Processes
   with the same name are added up (for example all `chrome.exe`). Memory is the private working set,
   the same figure as Task Manager's "Memory" column.
+
+## Media widget
+
+When an app plays media and tells Windows about it (Spotify, browsers, the Media Player app and most
+others do), a glass pill appears on the taskbar with the cover, the title and artist, and previous,
+play/pause and next buttons. On a centred taskbar it sits in the free space just right of the
+Widgets (weather) button; with the app buttons on the left it sits left of the monitor pill. It
+disappears when no app has a media session left. A paused app keeps its pill.
+
+Click the pill (not its buttons) to open the panel:
+
+- A bigger cover, the app's name, the title and artist.
+- A seek bar with the time played and the length. Click or drag it to jump, if the app allows seeking.
+- Previous, play/pause and next.
+- When more than one app has a session, a row of buttons to switch between them. The pill follows
+  the session Windows treats as current (the one the media keys control). A session you pick stays
+  shown until Windows changes its current session, for example when another app starts playing.
+- **Volume:** the master volume of the default output device, and one row per app that has audio
+  open, up to 8 in the order Windows lists them (a line below says how many more are in Windows'
+  volume mixer). Click or drag a slider, or use the mouse wheel
+  (2% a notch). Click the icon to mute or unmute. These are the same settings as Windows' volume
+  mixer, so changes show there too and are kept by Windows, not by Vitrail.
+- Esc, a click elsewhere, or a second click on the pill closes the panel.
+
+Details:
+
+- Media comes from Windows' media session API (`GlobalSystemMediaTransportControlsSessionManager`).
+  Vitrail reacts to its events; there is no polling. Covers are decoded once per track and scaled down
+  to 192 px.
+- The volume rows come from Core Audio (`IAudioSessionManager2`). They are read only while the panel
+  is open, once a second, so a closed panel costs nothing.
+- `settings.ini` has one key for it, `[Media] Enabled` (1 or 0), also in the settings window. The
+  pill and panel use the `[Glass]` settings, and the pill hides with the taskbar, behind full-screen
+  apps, and when there is no room, like the monitor pill.
+- The Widgets button's position comes from the taskbar styling DLL. In safe mode (no DLL) Vitrail
+  assumes the button is about 160 px wide.
+- `tools/media-test.html` plays three minutes of silence with a title, artist and cover, for testing
+  without sound. Open it with `#second` for a second session.
 
 ## Safety
 

@@ -23,6 +23,9 @@ inline constexpr wchar_t kSettingsWindowClass[] = L"Vitrail.Settings";
 // Private messages handled by the host window.
 inline constexpr UINT WM_VITRAIL_TRAY = WM_APP + 1;     // tray icon callback
 inline constexpr UINT WM_VITRAIL_COMMAND = WM_APP + 2;  // wParam = RemoteCommand, sent by a second instance
+// Sent by VitrailTap.dll whenever it changes: wParam = right edge of the Widgets button's pill, in
+// physical pixels from the taskbar window's left edge (0 = no Widgets button on the left).
+inline constexpr UINT WM_VITRAIL_WIDGETS_EDGE = WM_APP + 10;
 
 enum class RemoteCommand : WPARAM {
   AlreadyRunning = 1,  // a second copy was started: tell the user

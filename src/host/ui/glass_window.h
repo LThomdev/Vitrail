@@ -39,6 +39,10 @@ class GlassWindow {
   // Corner radius in DIPs for a window of this size. Default: GlassSettings::cornerRadius, where -1
   // means fully rounded (a pill).
   virtual float CornerRadius(float widthDip, float heightDip) const;
+  // Panels return true: with no blur available (battery saver, transparency effects off) they get a
+  // solid background, as Windows' own flyouts do, so text stays readable over busy windows. Pills stay
+  // see-through to match the taskbar.
+  virtual bool SolidWithoutBlur() const { return false; }
   // Draws on top of the tint and rim. The device context is set up in DIPs with (0,0) at top left.
   virtual void DrawContent(ID2D1DeviceContext* dc, float widthDip, float heightDip) = 0;
   // Window messages not handled by the base class. Return DefWindowProc for anything unhandled.
@@ -68,6 +72,7 @@ class GlassWindow {
   int height_ = 0;
   int deviceToken_ = 0;
   HPOWERNOTIFY powerNotify_[2] = {};
+  bool blurAvailable_ = true;
   GlassSettings glass_;
 
   wuc::Desktop::DesktopWindowTarget target_{nullptr};

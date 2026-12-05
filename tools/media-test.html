@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Vitrail media test</title></head>
+<body style="font-family:sans-serif;background:#222;color:#eee">
+<p>Silent test track for the Vitrail media widget.</p>
+<button id="play">Play silent track</button> <span id="status"></span>
+<audio id="audio" loop></audio>
+<script>
+// 3 minutes of silence as a WAV, so Windows sees a real media session without any sound.
+function silentWav(seconds) {
+  const rate = 8000, n = rate * seconds, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  s(0, 'RIFF'); v.setUint32(4, 36 + n, true); s(8, 'WAVE'); s(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  s(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([buf], {type: 'audio/wav'}));
+}
+function cover() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 256, 256);
+  grad.addColorStop(0, '#2b5876'); grad.addColorStop(1, '#e96443');
+  g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#fff'; g.font = 'bold 72px sans-serif'; g.fillText('VT', 70, 155);
+  return c.toDataURL('image/png');
+}
+const audio = document.getElementById('audio');
+audio.src = silentWav(180);
+// Open with #second to get a second session with a different title (for the session switcher), and
+// start the browser with --autoplay-policy=no-user-gesture-required to have it play by itself.
+const second = location.hash === '#second';
+document.getElementById('play').onclick = async () => {
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: second ? 'Second Session Etude' : 'Glass Pane Overture', artist: 'Test Artist', album: 'Vitrail Tests',
+    artwork: [{src: cover(), sizes: '256x256', type: 'image/png'}]});
+  navigator.mediaSession.setActionHandler('previoustrack', () => { document.getElementById('status').textContent = 'previous pressed'; });
+  navigator.mediaSession.setActionHandler('nexttrack', () => { document.getElementById('status').textContent = 'next pressed'; });
+  navigator.mediaSession.setActionHandler('seekto', d => {
+    audio.currentTime = d.seekTime;
+    document.getElementById('status').textContent = 'seek to ' + d.seekTime.toFixed(1);
+    navigator.mediaSession.setPositionState({duration: audio.duration, position: audio.currentTime, playbackRate: 1});
+  });
+  await audio.play();
+  navigator.mediaSession.setPositionState({duration: audio.duration, position: audio.currentTime, playbackRate: 1});
+  document.getElementById('status').textContent = 'playing';
+};
+if (second) document.getElementById('play').click();
+</script></body></html>
