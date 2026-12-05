@@ -107,7 +107,7 @@ Things worth knowing:
 - **Smart App Control** blocks Explorer from loading the unsigned `VitrailTap.dll`. Turn it off, or sign
   the DLL with a certificate it trusts.
 - **App package context.** A process started from inside an MSIX app (for example a terminal
-  inside the Claude desktop app) has its `%LOCALAPPDATA%` writes redirected, and Explorer can't see
+  built into a packaged app) has its `%LOCALAPPDATA%` writes redirected, and Explorer can't see
   them. Vitrail detects this and relaunches itself through explorer.exe. Command-line switches such as
   `--safe` are lost in that relaunch, so hold Shift instead.
 
