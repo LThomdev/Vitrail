@@ -64,7 +64,9 @@ The app buttons get three changes of their own, also put back on quit and in saf
   showing, the real icons are hidden, and the copies use the full-size icon from the shell (the
   taskbar's own are 24 px, which would look blurry at twice the size). Start and Task view mirror their
   animated icons live. Magnify only runs while the pointer is over the icons. It stops when the pointer
-  leaves the taskbar, even if it jumps away, and when the taskbar auto-hides. Not shown in the overlay:
+  leaves the taskbar, even if it jumps away, and when the taskbar auto-hides. The icons are always
+  back to normal within a quarter of a second of the pointer leaving, before an auto-hiding taskbar
+  starts to slide away, so they go down with it. Not shown in the overlay:
   badges on icons (unread counts). An app with no full-size icon (RemNote here) uses its 24 px one.
 - **Round highlights** (`RoundHighlights=1`): the highlight behind the active app (and Start,
   Search, Task view) is a circle that fits inside the pill, instead of Windows' rounded square.

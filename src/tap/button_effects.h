@@ -145,6 +145,8 @@ class ButtonEffects {
   winrt::event_token frameToken_{};
   bool framing_ = false;
   std::chrono::steady_clock::time_point lastFrame_{};
+  std::chrono::steady_clock::time_point collapseStart_{};  // when the target last dropped to 0
+  float lastTarget_ = 0;
   wux::DispatcherTimer iconTimer_{nullptr};
   // While magnifying: follows the real cursor (see CheckPointer). Every 120 ms on the bar, as a safety
   // net for a pointer that left without an exit event; every 15 ms above it, where the taskbar sees

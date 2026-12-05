@@ -256,6 +256,13 @@ process list is only queried while its panel is open.
     it was still on the bar, so the icons stayed magnified. Now the root's offset in the taskbar window
     is measured once, the window's corner gives the rest, and moves whose XAML and message positions
     disagree are ignored.
+  - **Auto-hide slides the bar on the taskbar's own thread.** It starts about 400 ms after the pointer
+    leaves (394 to 447 ms measured, the same with Vitrail quit). While it slides, no XAML frame, timer
+    or property change of Vitrail's runs or reaches the screen, and the overlay window stays where it
+    was. A collapse still running then left the enlarged copies frozen in place while the bar slid
+    away under them, and they vanished only once it had gone. So a collapse now always finishes
+    within 250 ms (time constant 60 ms, and it ends once less than half a pixel is left), before the
+    slide can start; the real icons are back in place by then and slide away with the bar.
   - Testing note: after an Explorer restart the desktop (`Progman`) is the foreground window, and an
     auto-hide taskbar never hides while the desktop is in front. Bring another window to the front
     before testing auto-hide.

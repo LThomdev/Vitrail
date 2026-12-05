@@ -22,7 +22,14 @@ constexpr float kFalloff = 0.5f;
 constexpr float kSpread = 0.6f;
 // Time constants of the easing, in seconds: growing in, collapsing, and following the pointer.
 constexpr float kGrowTime = 0.07f;
-constexpr float kCollapseTime = 0.09f;
+constexpr float kCollapseTime = 0.06f;
+// A collapse ends once what is left is under half a pixel, and at the latest after this long. An
+// auto-hiding taskbar starts to slide away about 400 ms after the pointer leaves it, and Explorer
+// slides it on the taskbar's own thread: nothing Vitrail changes reaches the screen until the slide
+// is over, so a collapse still running then would leave the enlarged copies frozen in place while
+// the bar slides away under them.
+constexpr float kCollapseDone = 0.02f;
+constexpr auto kCollapseDeadline = std::chrono::milliseconds(250);
 constexpr float kFollowTime = 0.035f;
 // Marks the input Vitrail replays (dwExtraInfo), so its own click hook lets it through.
 constexpr ULONG_PTR kReplayMark = 0x56545250;  // "VTRP"
@@ -842,7 +849,10 @@ void ButtonEffects::OnFrame() {
   const float tau = target_ > amount_ ? kGrowTime : kCollapseTime;
   amount_ += (target_ - amount_) * (1.0f - std::exp(-dt / tau));
   smoothX_ += (pointerX_ - smoothX_) * (1.0f - std::exp(-dt / kFollowTime));
-  const bool settled = std::fabs(amount_ - target_) < 0.003f && std::fabs(smoothX_ - pointerX_) < 0.3f;
+  if (target_ <= 0 && lastTarget_ > 0) collapseStart_ = now;
+  lastTarget_ = target_;
+  bool settled = std::fabs(amount_ - target_) < 0.003f && std::fabs(smoothX_ - pointerX_) < 0.3f;
+  if (target_ <= 0 && (amount_ < kCollapseDone || now - collapseStart_ >= kCollapseDeadline)) settled = true;
   if (settled) {
     amount_ = target_;
     smoothX_ = pointerX_;
