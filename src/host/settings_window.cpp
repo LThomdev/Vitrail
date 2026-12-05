@@ -171,7 +171,8 @@ std::wstring PageXaml() {
   x += Card(L"Glass",
             {Row(nullptr, L"Blur", L"Windows' acrylic is the lightest blur Windows allows.",
                  ComboXaml(L"BlurBox", {L"Windows acrylic", L"Acrylic plus extra blur", L"No blur"})),
-             Row(L"BlurAmount", L"Extra blur", L"Subtle: what Windows hands over is already blurred.",
+             Row(L"BlurAmount", L"Extra blur",
+                 L"Vitrail's own pills and panels only. The taskbar, Start and Quick Settings keep Windows' blur.",
                  SliderXaml(L"BlurAmount", 1, 60))});
 
   x += Card(L"Colour",

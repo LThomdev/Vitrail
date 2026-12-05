@@ -4,7 +4,6 @@
 #include <cmath>
 
 #include "../shared/log.h"
-#include "../shared/blur_effect.h"
 
 namespace vitrail::tap {
 namespace {
@@ -118,21 +117,49 @@ void TaskbarStyler::BuildBrushes() {
   outlineBrush_ = settings_.outlineWidth > 0 ? wuxm::SolidColorBrush(ArgbColor(settings_.outlineColor)) : nullptr;
 
   blurBrush_ = nullptr;
-  effectFactory_ = nullptr;
-  if (settings_.blur == GlassSettings::Blur::Acrylic) {
-    wuxm::AcrylicBrush acrylic;
-    acrylic.BackgroundSource(wuxm::AcrylicBackgroundSource::HostBackdrop);
-    acrylic.TintColor(ArgbColor(settings_.tint));
-    acrylic.TintOpacity(0.0);
-    acrylic.TintLuminosityOpacity(wf::IReference<double>(0.0));
-    acrylic.FallbackColor(ArgbColor(settings_.tint));
-    blurBrush_ = acrylic;
-  } else if (settings_.blur == GlassSettings::Blur::Gaussian) {
-    const auto compositor = ElementCompositionPreview::GetElementVisual(backgroundGrid_).Compositor();
-    const auto effect = winrt::make<GaussianBlurEffect>(static_cast<float>(settings_.blurAmount),
-                                                        wuc::CompositionEffectSourceParameter(L"backdrop"));
-    effectFactory_ = compositor.CreateEffectFactory(effect);
+  // The blur is Windows' own taskbar acrylic (BackgroundFill's brush) with its tint turned off.
+  // A new AcrylicBrush only blurs while the taskbar is the active window, which it almost never is
+  // (it shows its fallback colour: plain tint with sharp text behind). A Composition host backdrop
+  // brush draws black in Explorer's island, so Blur=gaussian's extra blur cannot be added here
+  // either: on the taskbar it is the same as acrylic (it still applies to Vitrail's own windows).
+  if (settings_.blur != GlassSettings::Blur::None) {
+    TuneWindowsAcrylic();
+    blurBrush_ = windowsAcrylic_;
+  } else {
+    UntuneWindowsAcrylic();
   }
+}
+
+void TaskbarStyler::TuneWindowsAcrylic() {
+  const auto rect = fill_.try_as<wuxs::Rectangle>();
+  const auto acrylic = rect ? rect.Fill().try_as<wuxm::AcrylicBrush>() : nullptr;
+  if (acrylic == windowsAcrylic_) {
+    if (acrylic) {
+      acrylic.TintOpacity(0.0);
+      acrylic.TintLuminosityOpacity(wf::IReference<double>(0.0));
+    }
+    return;
+  }
+  UntuneWindowsAcrylic();  // Windows replaced the brush (a theme change): put the old one back
+  windowsAcrylic_ = acrylic;
+  if (!acrylic) {
+    Log(L"The taskbar's background is not acrylic here; the pills get no blur.");
+    return;
+  }
+  windowsTintOpacity_ = acrylic.TintOpacity();
+  windowsLuminosity_ = acrylic.TintLuminosityOpacity();
+  acrylic.TintOpacity(0.0);
+  acrylic.TintLuminosityOpacity(wf::IReference<double>(0.0));
+}
+
+void TaskbarStyler::UntuneWindowsAcrylic() {
+  if (!windowsAcrylic_) return;
+  try {
+    windowsAcrylic_.TintOpacity(windowsTintOpacity_);
+    windowsAcrylic_.TintLuminosityOpacity(windowsLuminosity_);
+  } catch (...) {
+  }
+  windowsAcrylic_ = nullptr;
 }
 
 TaskbarStyler::Pill TaskbarStyler::MakePill() {
@@ -144,16 +171,6 @@ TaskbarStyler::Pill TaskbarStyler::MakePill() {
 
   pill.blur = wuxc::Border();
   if (blurBrush_) pill.blur.Background(blurBrush_);
-  if (effectFactory_) {
-    const auto compositor = ElementCompositionPreview::GetElementVisual(backgroundGrid_).Compositor();
-    auto brush = effectFactory_.CreateBrush();
-    brush.SetSourceParameter(L"backdrop", compositor.CreateHostBackdropBrush());
-    pill.sprite = compositor.CreateSpriteVisual();
-    pill.sprite.Brush(brush);
-    pill.clipGeometry = compositor.CreateRoundedRectangleGeometry();
-    pill.sprite.Clip(compositor.CreateGeometricClip(pill.clipGeometry));
-    ElementCompositionPreview::SetElementChildVisual(pill.blur, pill.sprite);
-  }
 
   pill.tint = wuxc::Border();
   pill.tint.Background(tintBrush_);
@@ -190,11 +207,6 @@ void TaskbarStyler::PlacePill(Pill& pill, const wf::Rect& r, Part part) {
   pill.blur.CornerRadius({radius, radius, radius, radius});
   pill.tint.CornerRadius({radius, radius, radius, radius});
   if (pill.outline) pill.outline.CornerRadius({radius, radius, radius, radius});
-  if (pill.sprite) {
-    pill.sprite.Size({r.Width, r.Height});
-    pill.clipGeometry.Size({r.Width, r.Height});
-    pill.clipGeometry.CornerRadius({static_cast<float>(radius), static_cast<float>(radius)});
-  }
 }
 
 std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
@@ -395,6 +407,7 @@ void TaskbarStyler::Restore() {
         static_cast<unsigned>(winrt::to_hresult()));
   }
   host_ = nullptr;
+  UntuneWindowsAcrylic();
   auto restore = [](const wuxs::Shape& shape, double opacity, int64_t& token) {
     if (!shape) return;
     try {

@@ -41,8 +41,6 @@ class TaskbarStyler {
     wuxc::Border blur{nullptr};
     wuxc::Border tint{nullptr};
     wuxc::Border outline{nullptr};  // only with GlassSettings::outlineWidth > 0
-    wuc::SpriteVisual sprite{nullptr};
-    wuc::CompositionRoundedRectangleGeometry clipGeometry{nullptr};
     wf::Rect rect{};
     bool round = false;
   };
@@ -81,7 +79,12 @@ class TaskbarStyler {
   wuxm::Brush tintBrush_{nullptr};
   wuxm::Brush rimBrush_{nullptr};
   wuxm::Brush outlineBrush_{nullptr};
-  wuc::CompositionEffectFactory effectFactory_{nullptr};
+  // Windows' own taskbar acrylic (BackgroundFill's brush), used as the pills' blur with its tint off.
+  void TuneWindowsAcrylic();
+  void UntuneWindowsAcrylic();
+  wuxm::AcrylicBrush windowsAcrylic_{nullptr};
+  double windowsTintOpacity_ = 0;
+  wf::IReference<double> windowsLuminosity_{nullptr};
 
   wux::FrameworkElement::LayoutUpdated_revoker layoutRevoker_;
   std::function<void()> layoutHandler_;

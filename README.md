@@ -103,6 +103,12 @@ Windows' own blur is the weakest blur you can get. Windows hands Vitrail the bac
 blurred, so `Blur=gaussian` adds `BlurAmount` of extra blur on top of it, and the difference is
 subtle. No setting makes the glass clearer than acrylic except `Blur=none`.
 
+The taskbar pills blur with the taskbar's own acrylic brush, with its tint turned off and Vitrail's
+tint laid on top. That is the only kind of blur Windows allows inside Explorer's taskbar: a new
+acrylic brush shows only its flat fallback colour there, and a Composition backdrop draws black. So the
+extra Gaussian blur applies to Vitrail's own pills and panels (monitor, media). On the taskbar,
+`Blur=gaussian` looks the same as `acrylic`.
+
 Things worth knowing:
 
 - **One injection per Explorer.** XAML Diagnostics in Explorer doesn't reliably accept a second

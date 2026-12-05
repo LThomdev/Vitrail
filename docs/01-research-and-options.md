@@ -341,6 +341,14 @@ process list is only queried while its panel is open.
   Start's window is never the active one (Search is). So Vitrail keeps Windows' brushes, sets their
   `TintOpacity` and `TintLuminosityOpacity` to 0 and lays its own tint and rim light over them. No
   extra Gaussian blur is possible there.
+- **The same bug was on the taskbar (found and fixed during milestone 5):** the pills' own
+  `AcrylicBrush` had never blurred in normal use. It showed its fallback tint, with sharp text
+  visible through the pills, because the taskbar is almost never the active window. The Gaussian
+  sprite (a Composition `HostBackdropBrush`) drew black in Explorer, both with Windows' acrylic hidden
+  and with it showing. The pills now use the taskbar's own `BackgroundFill` acrylic brush with its
+  tint turned off (restored on quit), and `Blur=gaussian` is the same as acrylic on the taskbar. Check
+  over a dark window's edge: outside the pill the edge jumps from 25 to 128 brightness within 2 px,
+  and inside the pill it ramps smoothly from 66 to 126 over about 36 px.
 - **Unloading:** after revoking its event handlers and removing its elements, the DLL drops the
   reference it took on itself with `FreeLibraryAndExitThread`. Tested: both processes kept running.
 
