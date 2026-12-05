@@ -233,6 +233,30 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
     return true;
   };
 
+  // A button's extent from its layout position. Explorer animates buttons into a new order (an icon
+  // dragged to a new place, one added or removed) by giving each a Translation from where it was and
+  // sliding that to zero; measuring with it included puts the pills where the buttons used to be. The
+  // layout position (ActualOffset) is where they end up.
+  const auto repeaterOrigin = repeater_.TransformToVisual(backgroundGrid_).TransformPoint({0, 0});
+  auto itemSpan = [&](const wux::FrameworkElement& item, const wux::FrameworkElement& target, float& x0, float& x1) {
+    if (item.ActualWidth() < 1 || item.ActualHeight() < 1) return false;
+    const auto offset = item.ActualOffset();
+    float left = repeaterOrigin.X + offset.x;
+    float w = static_cast<float>(item.ActualWidth());
+    if (target) {
+      if (target.Visibility() != wux::Visibility::Visible || target.ActualWidth() < 1 || target.ActualHeight() < 1) return false;
+      const auto inner = target.TransformToVisual(item).TransformBounds(
+          {0, 0, static_cast<float>(target.ActualWidth()), static_cast<float>(target.ActualHeight())});
+      left += inner.X;
+      w = inner.Width;
+    }
+    const float top0 = repeaterOrigin.Y + offset.y;
+    if (left < -1 || left + w > width + 1 || top0 < -1 || top0 > height) return false;  // parked for reuse
+    x0 = left;
+    x1 = left + w;
+    return true;
+  };
+
   // App area: every button of the repeater, grouped where they are close together.
   std::vector<std::pair<float, float>> spans;
   float widgetsX0 = -1;
@@ -240,11 +264,13 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
   const int n = wuxm::VisualTreeHelper::GetChildrenCount(repeater_);
   for (int i = 0; i < n; ++i) {
     const auto item = wuxm::VisualTreeHelper::GetChild(repeater_, i).try_as<wux::FrameworkElement>();
-    if (!item || item.Visibility() != wux::Visibility::Visible || item.Opacity() <= 0.0) continue;
+    // Not skipped at opacity 0: Explorer hides a button that way during some of its animations, and
+    // its pill must not split around the gap meanwhile.
+    if (!item || item.Visibility() != wux::Visibility::Visible) continue;
     // The visible button shape is the BackgroundElement inside each item.
     auto target = FindByName(item, L"BackgroundElement", 4);
     float x0 = 0, x1 = 0;
-    if (span(target ? target : item, x0, x1)) {
+    if (itemSpan(item, target, x0, x1)) {
       // Where the button sits without the Dock spread, so the groups stay the same while the
       // highlights slide apart (PlacePills widens the pill to follow them).
       const float shift = target ? effects_.ShiftOf(item) : 0.0f;

@@ -297,6 +297,22 @@ process list is only queried while its panel is open.
   or it wasn't there yet when the button was first seen. Not reproduced on demand (opening and
   closing apps didn't trigger it). Each magnify now looks up the highlight, icon and indicator again
   and logs "Explorer replaced …" when they changed, so the next occurrence confirms the cause.
+  Confirmed the same day: dragging an icon to a new place makes Explorer replace its indicator.
+- **Dragging icons to reorder (fixed 2026-12-05):** Explorer moves the real button during the drag,
+  which the hidden-icon/enlarged-copy magnify can't follow. Icons overlapped mid-drag, and after the
+  drop a stale copy sat over the wrong slot until the pointer left. The magnify now switches off as
+  soon as a left press moves a little less than `SM_CXDRAG`, so Windows' own drag shows, and stays
+  off until the button is up and 450 ms have passed. Separately, the pills split around the dropped
+  button for about 0.5 s. Explorer animates a reorder FLIP-style: each moved button gets a Translation
+  from its old place that slides to 0, and `TransformToVisual` includes it, so the pills were laid out
+  for the old order. The pill grouping now uses each button's layout position (`ActualOffset`).
+  The tap also does one more layout pass 400 ms after the last `LayoutUpdated`, for composition-only
+  changes that raise no layout event.
+- **Other everyday actions checked with Vitrail on (2026-12-05):** an app opening and closing (the
+  pill grows and shrinks), a right-click jump list and Esc, window previews (moving into one collapses
+  the magnify), and opening Start from the top of its enlarged icon all behaved. After Start is closed
+  with Esc, the taskbar keeps keyboard focus and an auto-hide bar stays up until another window is
+  activated. Stock Windows does the same.
 
 ## 4e. Findings during milestone 3 (media widget)
 

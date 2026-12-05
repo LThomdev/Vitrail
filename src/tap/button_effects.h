@@ -93,6 +93,8 @@ class ButtonEffects {
   void ApplyCorner(Button& b);
   void UpdateHighlight(Button& b);
   void OnPointer(const wuxi::PointerRoutedEventArgs& e, bool leaving);
+  void OnPress(const wuxi::PointerRoutedEventArgs& e, bool down);
+  float DragDistance() const;
 
   // Dock magnify.
   bool CreateOverlay();
@@ -152,6 +154,12 @@ class ButtonEffects {
   std::vector<Button> buttons_;
   // Pointer handlers on the repeater (added with handledEventsToo, since the buttons handle them).
   wf::IInspectable movedHandler_{nullptr}, exitedHandler_{nullptr};
+  wf::IInspectable pressedHandler_{nullptr}, releasedHandler_{nullptr};
+  // Drag to reorder: left button down on the buttons (pressX_: root x then), and moved since.
+  bool pressed_ = false;
+  bool dragging_ = false;
+  float pressX_ = 0;
+  std::chrono::steady_clock::time_point dragEnded_{};
 
   // Dock magnify.
   float maxScale_ = 1.0f;

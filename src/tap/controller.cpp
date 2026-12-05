@@ -16,6 +16,11 @@ constexpr UINT WM_TAP_HOST_GONE = WM_APP + 40;  // posted by the host-exit wait 
 constexpr UINT WM_TAP_APPLY = WM_APP + 41;      // style any taskbar found but not yet styled
 constexpr UINT WM_TAP_RELAYOUT = WM_APP + 42;   // reposition pills after a layout change (coalesced)
 constexpr UINT_PTR kApplyRetryTimer = 1;
+// Explorer finishes some moves (an icon dropped in a new place, a button added or removed) with
+// composition animations that don't cause a layout pass, so the last one can see them half done. One
+// more pass this long after the last layout change catches where things ended up.
+constexpr UINT_PTR kSettleTimer = 2;
+constexpr UINT kSettleDelay = 400;
 
 struct VisualTreeWatcher : winrt::implements<VisualTreeWatcher, IVisualTreeServiceCallback2, winrt::non_agile> {
   HRESULT __stdcall OnVisualTreeChange(ParentChildRelation relation, VisualElement element,
@@ -228,7 +233,9 @@ void Controller::ApplyAll() {
 }
 
 void Controller::ScheduleRelayout() {
-  if (relayoutPending_ || !hwnd_) return;
+  if (!hwnd_) return;
+  SetTimer(hwnd_, kSettleTimer, kSettleDelay, nullptr);  // restarts it: counts from the last change
+  if (relayoutPending_) return;
   relayoutPending_ = true;
   PostMessageW(hwnd_, WM_TAP_RELAYOUT, 0, 0);
 }
@@ -289,6 +296,9 @@ LRESULT CALLBACK Controller::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         if (wp == kApplyRetryTimer) {
           KillTimer(hwnd, kApplyRetryTimer);
           self.ApplyAll();
+        } else if (wp == kSettleTimer) {
+          KillTimer(hwnd, kSettleTimer);
+          for (const auto& styler : self.stylers_) styler->UpdateLayout();
         }
         return 0;
       case WM_TAP_RELAYOUT:
@@ -374,6 +384,7 @@ void Controller::Detach() {
   if (dormant_) return;
   dormant_ = true;
   KillTimer(hwnd_, kApplyRetryTimer);
+  KillTimer(hwnd_, kSettleTimer);
   for (const auto& styler : stylers_) {
     try {
       styler->Restore();
@@ -408,6 +419,7 @@ void Controller::Unload() {
   }
   if (hwnd_) {
     KillTimer(hwnd_, kApplyRetryTimer);
+    KillTimer(hwnd_, kSettleTimer);
     DestroyWindow(hwnd_);
     hwnd_ = nullptr;
     UnregisterClassW(kTapWindowClass, g_module);

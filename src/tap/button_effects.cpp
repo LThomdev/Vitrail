@@ -29,6 +29,9 @@ constexpr float kFollowTime = 0.035f;
 // It must be over well before an auto-hiding taskbar starts to slide away, about 400 ms after the
 // pointer leaves it.
 constexpr auto kCollapseDuration = std::chrono::milliseconds(220);
+// After an icon was dragged to a new place, Explorer slides the icons into their new order. The
+// magnify waits this long after the drop so it measures where they end up.
+constexpr auto kAfterDrag = std::chrono::milliseconds(450);
 constexpr float kCollapseEase[4] = {0.2f, 0.6f, 0.35f, 1.0f};
 // Hover glow: a soft round light behind the icon under the pointer. Its diameter relative to the
 // (magnified) icon, its strength at the centre (mostly hidden by the icon) and at the icon's edge,
@@ -157,6 +160,12 @@ void ButtonEffects::Apply(const wux::FrameworkElement& repeater, const GlassSett
       [this](const wf::IInspectable&, const wuxi::PointerRoutedEventArgs& e) { OnPointer(e, false); }));
   exitedHandler_ = winrt::box_value(wuxi::PointerEventHandler(
       [this](const wf::IInspectable&, const wuxi::PointerRoutedEventArgs& e) { OnPointer(e, true); }));
+  pressedHandler_ = winrt::box_value(wuxi::PointerEventHandler(
+      [this](const wf::IInspectable&, const wuxi::PointerRoutedEventArgs& e) { OnPress(e, true); }));
+  releasedHandler_ = winrt::box_value(wuxi::PointerEventHandler(
+      [this](const wf::IInspectable&, const wuxi::PointerRoutedEventArgs& e) { OnPress(e, false); }));
+  repeater_.AddHandler(wux::UIElement::PointerPressedEvent(), pressedHandler_, true);
+  repeater_.AddHandler(wux::UIElement::PointerReleasedEvent(), releasedHandler_, true);
   repeater_.AddHandler(wux::UIElement::PointerMovedEvent(), movedHandler_, true);
   repeater_.AddHandler(wux::UIElement::PointerExitedEvent(), exitedHandler_, true);
   repeater_.AddHandler(wux::UIElement::PointerCaptureLostEvent(), exitedHandler_, true);
@@ -989,6 +998,23 @@ void ButtonEffects::OnPointer(const wuxi::PointerRoutedEventArgs& e, bool leavin
   pointerX_ = p.X + origin.X;
   const float pointerY = p.Y + origin.Y;
   if (!barWindow_) return;
+  // Dragging an icon to move it: Explorer moves the real button, which the enlarged copies can't
+  // follow. So the magnify goes off as soon as a press turns into a drag, and stays off until the
+  // button is up and Explorer has finished sliding the icons into their new order.
+  const bool leftDown = e.GetCurrentPoint(repeater_).Properties().IsLeftButtonPressed();
+  if (!leftDown) {
+    if (dragging_) dragEnded_ = std::chrono::steady_clock::now();
+    pressed_ = dragging_ = false;
+  } else if (pressed_ && !dragging_ && std::fabs(pointerX_ - pressX_) >= DragDistance()) {
+    dragging_ = true;
+    Log(L"Magnify: off while an icon is dragged.");
+    target_ = 0;
+    if (dockActive_) {
+      DeactivateDock();
+      StopFrames();
+    }
+  }
+  if (dragging_ || std::chrono::steady_clock::now() - dragEnded_ < kAfterDrag) return;
   const DWORD pos = GetMessagePos();
   POINT at{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
   // Where the XAML root sits in the taskbar window, measured once: the message's screen position
@@ -1022,6 +1048,26 @@ void ButtonEffects::OnPointer(const wuxi::PointerRoutedEventArgs& e, bool leavin
   }
   Retarget();
   StartFrames();
+}
+
+// Left button down / up anywhere on the buttons (seen even though the buttons handle them).
+void ButtonEffects::OnPress(const wuxi::PointerRoutedEventArgs& e, bool down) {
+  if (!applied_ || !overlayCanvas_) return;
+  if (down) {
+    if (!e.GetCurrentPoint(repeater_).Properties().IsLeftButtonPressed()) return;
+    pressed_ = true;
+    pressX_ = static_cast<float>(e.GetCurrentPoint(nullptr).Position().X);
+    return;
+  }
+  if (dragging_) dragEnded_ = std::chrono::steady_clock::now();
+  pressed_ = dragging_ = false;
+}
+
+// How far the pointer may move with the button down before it counts as a drag: a little less than
+// Windows' own drag distance, so the magnify is off before Explorer starts moving the button.
+float ButtonEffects::DragDistance() const {
+  const double scale = repeater_ && repeater_.XamlRoot() ? repeater_.XamlRoot().RasterizationScale() : 1.0;
+  return std::max(2.0f, static_cast<float>(GetSystemMetrics(SM_CXDRAG) / scale) - 1.0f);
 }
 
 // Explorer reuses a closed app's button for the next app that opens: the copy must follow.
@@ -1384,6 +1430,8 @@ void ButtonEffects::Restore() {
   StopFrames();
   try {
     if (repeater_) {
+      repeater_.RemoveHandler(wux::UIElement::PointerPressedEvent(), pressedHandler_);
+      repeater_.RemoveHandler(wux::UIElement::PointerReleasedEvent(), releasedHandler_);
       repeater_.RemoveHandler(wux::UIElement::PointerMovedEvent(), movedHandler_);
       repeater_.RemoveHandler(wux::UIElement::PointerExitedEvent(), exitedHandler_);
       repeater_.RemoveHandler(wux::UIElement::PointerCaptureLostEvent(), exitedHandler_);
@@ -1398,7 +1446,8 @@ void ButtonEffects::Restore() {
   for (auto& b : buttons_) Detach(b);
   buttons_.clear();
   DestroyOverlay();
-  movedHandler_ = exitedHandler_ = nullptr;
+  movedHandler_ = exitedHandler_ = pressedHandler_ = releasedHandler_ = nullptr;
+  pressed_ = dragging_ = false;
   repeater_ = nullptr;
   amount_ = target_ = 0;
   dockActive_ = false;
