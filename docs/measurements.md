@@ -110,3 +110,5 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
     the system XAML framework that any XAML Islands window loads (not measured separately). Dropping the acrylic preview changed nothing (38.0 MB). The colour
     pickers are only created when their flyout first opens: one open picker adds about 3 MB. The
     process exits when the window closes, so the overrun lasts only while the window is open.
+    Decided 2026-12-05: the 80 MB budget applies to Vitrail running in the tray, so this row's FAIL
+    is accepted. The window's own cost is still measured and reported.

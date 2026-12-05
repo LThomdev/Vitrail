@@ -130,8 +130,8 @@ once, and a preview at the top shows the glass over a colourful background.
   goes back to Vitrail's defaults (Undo still brings yours back). **Edit settings.ini** opens the file.
 - Only the keys you change are written; comments and other keys in `settings.ini` are kept.
 - The window is a separate process (`Vitrail.exe --settings`) that exits when you close it, so it costs
-  nothing while closed. While open it uses about 38 MB, which takes the total over the 80 MB budget by about 2 MB
-  (see [docs/measurements.md](docs/measurements.md)).
+  nothing while closed. While open it uses about 38 MB. The 80 MB budget applies to Vitrail running in the tray, not
+  while this window is open (see [docs/measurements.md](docs/measurements.md)).
 
 ## System monitor
 
