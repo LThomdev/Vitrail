@@ -1,0 +1,5 @@
+LIBRARY xaml_probe
+EXPORTS
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE
+  ProbeHook

@@ -84,3 +84,13 @@ add_dependencies(vitrail vitrail_tap)
 add_executable(monitor_probe src/tools/monitor_probe.cpp ${VITRAIL_MONITOR} src/shared/log.cpp src/shared/paths.cpp)
 target_include_directories(monitor_probe PRIVATE src/shared)
 target_link_libraries(monitor_probe PRIVATE ${VITRAIL_MONITOR_LIBS} shell32 ole32)
+
+# Development tool: xaml_probe.exe loads the read-only xaml_probe.dll into a shell process through XAML
+# Diagnostics and writes its visual tree to %LOCALAPPDATA%\Vitrail\probe-<process>.txt.
+add_library(xaml_probe_dll SHARED src/tools/xaml_probe_dll.cpp src/tools/xaml_probe.def)
+set_target_properties(xaml_probe_dll PROPERTIES OUTPUT_NAME xaml_probe)
+target_include_directories(xaml_probe_dll PRIVATE "${VITRAIL_SDK_INCLUDE}/cppwinrt")
+target_link_libraries(xaml_probe_dll PRIVATE runtimeobject ole32 oleaut32 shell32)
+add_executable(xaml_probe src/tools/xaml_probe.cpp)
+target_link_libraries(xaml_probe PRIVATE ole32)
+add_dependencies(xaml_probe xaml_probe_dll)
