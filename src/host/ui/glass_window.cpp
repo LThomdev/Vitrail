@@ -21,6 +21,32 @@ D2D1_COLOR_F FromArgb(UINT32 argb, float extraAlpha = 1.0f) {
                       ((argb >> 24) & 0xFF) / 255.0f * extraAlpha);
 }
 
+// Battery saver (energy saver) changes. Windows 11 24H2 and later report energy saver with the second.
+constexpr GUID kPowerSavingStatus = {0xE00958C0, 0xC213, 0x4ACE, {0xAC, 0x77, 0xFE, 0xCC, 0xED, 0x2E, 0xEE, 0xA5}};
+constexpr GUID kEnergySaverStatus = {0x550E8400, 0xE29B, 0x41D4, {0xA7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00}};
+
+// DWM only hands a window its blurred backdrop while transparency effects are on and battery saver is
+// off; otherwise the backdrop brush draws black. The taskbar's own glass shows no blur then, so the
+// pills drop theirs too and keep only the tint.
+bool BackdropAvailable() {
+  SYSTEM_POWER_STATUS power{};
+  if (GetSystemPowerStatus(&power) && power.SystemStatusFlag != 0) return false;
+  DWORD value = 1, size = sizeof(value);
+  RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+               L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &value, &size);
+  return value != 0;
+}
+
+void LogBackdrop(bool available) {
+  static int logged = -1;
+  if (logged == static_cast<int>(available)) return;
+  if (logged != -1 || !available) {
+    Log(available ? L"Glass windows: blur back on."
+                  : L"Glass windows: battery saver or transparency effects are off, so no blur (tint only).");
+  }
+  logged = available;
+}
+
 void RegisterGlassClass() {
   static bool registered = false;
   if (registered) return;
@@ -37,6 +63,10 @@ void RegisterGlassClass() {
 
 GlassWindow::~GlassWindow() {
   if (deviceToken_) Composition::Get().RemoveDeviceReplaced(deviceToken_);
+  for (HPOWERNOTIFY& notify : powerNotify_) {
+    if (notify) UnregisterPowerSettingNotification(notify);
+    notify = nullptr;
+  }
   if (hwnd_) {
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
     DestroyWindow(hwnd_);
@@ -58,6 +88,8 @@ bool GlassWindow::Create(DWORD exStyle, const wchar_t* title) {
 
   const BOOL on = TRUE;
   DwmSetWindowAttribute(hwnd_, kDwmUseHostBackdropBrush, &on, sizeof(on));
+  powerNotify_[0] = RegisterPowerSettingNotification(hwnd_, &kPowerSavingStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
+  powerNotify_[1] = RegisterPowerSettingNotification(hwnd_, &kEnergySaverStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
 
   auto& comp = Composition::Get();
   const auto compositor = comp.Compositor();
@@ -98,6 +130,12 @@ void GlassWindow::SetGlass(const GlassSettings& glass) {
 void GlassWindow::BuildBackdrop() {
   if (!backdrop_) return;
   const auto compositor = Composition::Get().Compositor();
+  const bool available = BackdropAvailable();
+  LogBackdrop(available);
+  if (!available) {
+    backdrop_.Brush(nullptr);
+    return;
+  }
   switch (glass_.blur) {
     case GlassSettings::Blur::None:
       backdrop_.Brush(nullptr);
@@ -261,7 +299,14 @@ LRESULT GlassWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE:
       if (lp && wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0) {
         ReadTheme();
+        BuildBackdrop();  // transparency effects may have been switched
         Draw();
+      }
+      break;
+    case WM_POWERBROADCAST:
+      if (wp == PBT_POWERSETTINGCHANGE) {
+        BuildBackdrop();
+        return TRUE;
       }
       break;
     case WM_ERASEBKGND:

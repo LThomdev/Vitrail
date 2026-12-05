@@ -209,7 +209,9 @@ std::wstring PageXaml() {
   x += Card(L"System monitor",
             {Row(nullptr, L"Show the monitor pill", L"CPU, memory and network on the taskbar.",
                  ToggleXaml(L"MonitorToggle")),
-             Row(L"MonitorPos", L"Position", nullptr, ComboXaml(L"MonitorPosBox", {L"Automatic", L"Right", L"Left"}))});
+             Row(L"MonitorPos", L"Position", nullptr, ComboXaml(L"MonitorPosBox", {L"Automatic", L"Right", L"Left"})),
+             Row(nullptr, L"Folded", L"Shows only CPU and memory. The arrow on the pill switches this too.",
+                 ToggleXaml(L"MonitorFoldedToggle"))});
 
   x += Card(L"Startup",
             {Row(nullptr, L"Start with Windows", L"Starts Vitrail when you sign in.", ToggleXaml(L"StartWithWindowsToggle")),
@@ -234,6 +236,7 @@ std::wstring PageXaml() {
 struct Other {  // the settings outside [Glass] that the window edits
   bool monitorOn = true;
   int monitorPos = 0;  // 0 automatic, 1 right, 2 left
+  bool monitorFolded = false;
   bool startWithWindows = true;
   bool startInTray = true;
   bool operator==(const Other&) const = default;
@@ -245,6 +248,7 @@ struct Other {  // the settings outside [Glass] that the window edits
     o.monitorPos = monitor.position == monitor::MonitorSettings::Position::Right  ? 1
                    : monitor.position == monitor::MonitorSettings::Position::Left ? 2
                                                                                   : 0;
+    o.monitorFolded = monitor.folded;
     const auto general = Settings::Load();
     o.startWithWindows = general.startWithWindows;
     o.startInTray = general.startInTray;
@@ -259,6 +263,7 @@ struct Other {  // the settings outside [Glass] that the window edits
     if (monitorPos != before.monitorPos) {
       put(L"Monitor", L"Position", monitorPos == 1 ? L"right" : monitorPos == 2 ? L"left" : L"auto");
     }
+    if (monitorFolded != before.monitorFolded) put(L"Monitor", L"Folded", monitorFolded ? L"1" : L"0");
     if (startWithWindows != before.startWithWindows) put(L"General", L"StartWithWindows", startWithWindows ? L"1" : L"0");
     if (startInTray != before.startInTray) put(L"General", L"StartInTray", startInTray ? L"1" : L"0");
   }
@@ -630,6 +635,7 @@ void SettingsWindow::Wire() {
     other_.monitorPos = std::max(0, sender.template as<wuxc::ComboBox>().SelectedIndex());
     Changed();
   });
+  WireToggle(L"MonitorFoldedToggle", [this](bool on) { other_.monitorFolded = on; });
   WireToggle(L"StartWithWindowsToggle", [this](bool on) { other_.startWithWindows = on; });
   WireToggle(L"StartInTrayToggle", [this](bool on) { other_.startInTray = on; });
 
@@ -678,6 +684,7 @@ void SettingsWindow::Wire() {
     const Other defaults;
     other_.monitorOn = defaults.monitorOn;
     other_.monitorPos = defaults.monitorPos;  // startup choices stay as they are
+    other_.monitorFolded = defaults.monitorFolded;
     ShowValues();
     Changed();
     SetStatus(L"Back to the defaults. Undo changes restores yours.");
@@ -735,6 +742,7 @@ void SettingsWindow::ShowValues() {
   Find<wuxc::ToggleSwitch>(L"HoverHighlightToggle").IsOn(glass_.hoverHighlight);
   Find<wuxc::ToggleSwitch>(L"MonitorToggle").IsOn(other_.monitorOn);
   Find<wuxc::ComboBox>(L"MonitorPosBox").SelectedIndex(other_.monitorPos);
+  Find<wuxc::ToggleSwitch>(L"MonitorFoldedToggle").IsOn(other_.monitorFolded);
   Find<wuxc::ToggleSwitch>(L"StartWithWindowsToggle").IsOn(other_.startWithWindows);
   Find<wuxc::ToggleSwitch>(L"StartInTrayToggle").IsOn(other_.startInTray);
   loading_ = false;
@@ -765,6 +773,7 @@ void SettingsWindow::Refresh() {
   show(L"OutlineColorRow", glass_.outlineWidth > 0);
   Find<wuxc::Slider>(L"Corner").IsEnabled(glass_.cornerRadius >= 0);
   Find<wuxc::ComboBox>(L"MonitorPosBox").IsEnabled(other_.monitorOn);
+  Find<wuxc::ToggleSwitch>(L"MonitorFoldedToggle").IsEnabled(other_.monitorOn);
 
   value(L"BlurAmountValue", px(glass_.blurAmount));
   value(L"TintOpacityValue", pct(AlphaPercent(glass_.tintDark)));

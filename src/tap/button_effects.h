@@ -96,6 +96,7 @@ class ButtonEffects {
   void DetachDock(Button& b);
   void MeasureBase();
   void ActivateDock();
+  void RefreshIdentity(Button& b);
   void DeactivateDock();
   void StartFrames();
   void StopFrames();

@@ -84,6 +84,8 @@ The app buttons get three changes of their own, also put back on quit and in saf
   time even when Explorer holds up the taskbar for a moment (it often does when an app's tooltip was
   showing). Not shown in the overlay:
   badges on icons (unread counts). An app with no full-size icon (RemNote here) uses its 24 px one.
+  When an app that isn't pinned closes, Explorer keeps its button, parked off-screen, to reuse for
+  the next app that opens. Parked buttons get no copy, and a reused one picks up its new app's icon.
 - **Round highlights** (`RoundHighlights=1`): the highlight behind the active app (and Start,
   Search, Task view) is a circle that fits inside the pill, instead of Windows' rounded square.
 - **No hover highlight** (`HoverHighlight=0`): pointing at an app no longer lights up a square behind
@@ -141,12 +143,21 @@ it to open a panel with 60-second charts of each, and the processes using the mo
 chart to read all five values at that moment. Esc, a click elsewhere, or a second click on the pill
 closes the panel.
 
+- **Right-click** the pill to open Task Manager. Windows runs Task Manager elevated on an
+  administrator account, so it may not respond to tools that send it input.
+- **Fold:** the arrow at the pill's left end folds it down to CPU and memory (‹) and back (›). It is
+  remembered as `[Monitor] Folded`, also in the settings window.
 - The pill is one of Vitrail's own windows, placed over the taskbar. It doesn't change the taskbar,
   so it also runs in safe mode. It hides when the taskbar auto-hides, when a full-screen app is in
   front, or when there is no room.
-- Settings are in `settings.ini` under `[Monitor]`: `Enabled` (1 or 0) and `Position` (`auto`,
-  `right` = left of the tray, `left` = left of the app buttons; `auto` tries right first). The pill
-  uses the `[Glass]` settings too.
+- Settings are in `settings.ini` under `[Monitor]`: `Enabled` (1 or 0), `Position` (`auto`,
+  `right` = left of the tray, `left` = left of the app buttons; `auto` tries right first) and
+  `Folded` (1 or 0). The pill uses the `[Glass]` settings too.
+- **Battery saver and transparency effects.** While battery saver is on, or transparency effects are
+  off in Windows' settings, Windows gives no blurred backdrop to normal windows (it comes out black)
+  and the taskbar's own glass loses its blur. The pill and panel then drop their blur too and show
+  just the tint, so they still match the taskbar pills. The blur comes back by itself when battery
+  saver turns off.
 - How the values are read, with no admin rights and no performance counters:
   - CPU: `GetSystemTimes`. This matches Task Manager's "% Processor Time" in Performance Monitor,
     not its "Utility" number, which also counts turbo frequency and can read higher.

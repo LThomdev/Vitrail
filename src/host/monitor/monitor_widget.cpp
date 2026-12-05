@@ -1,5 +1,7 @@
 #include "monitor_widget.h"
 
+#include <shellapi.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -13,6 +15,18 @@ constexpr float kGapToTray = 12.0f;  // DIPs between the pill and the tray area
 constexpr float kGapToApps = 12.0f;  // DIPs between the pill and the app buttons
 constexpr float kLeftReserve = 160.0f;  // DIPs at the left end kept free for the widgets button
 
+void OpenTaskManager() {
+  SHELLEXECUTEINFOW info{sizeof(info)};
+  info.lpVerb = L"open";
+  info.lpFile = L"taskmgr.exe";
+  info.nShow = SW_SHOWNORMAL;
+  if (ShellExecuteExW(&info)) {
+    Log(L"System monitor: opened Task Manager.");
+  } else {
+    Log(L"System monitor: Task Manager could not be opened (%lu).", GetLastError());
+  }
+}
+
 }  // namespace
 
 MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSettings& glass) : settings_(settings) {
@@ -20,7 +34,14 @@ MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSetting
     if (!pill_.Create() || !panel_.Create()) return;
     pill_.SetGlass(glass);
     panel_.SetGlass(glass);
+    pill_.SetFolded(settings.folded);
     pill_.onClick = [this] { TogglePanel(); };
+    pill_.onRightClick = [] { OpenTaskManager(); };
+    pill_.onFold = [this](bool folded) {
+      settings_.folded = folded;
+      MonitorSettings::SaveFolded(folded);
+      Position();
+    };
     pill_.onOtherMessage = [this](UINT msg, WPARAM, LPARAM) {
       if (msg == WM_MONITOR_SAMPLE) OnSample();
     };
@@ -42,6 +63,7 @@ MonitorWidget::~MonitorWidget() {
 
 void MonitorWidget::ApplySettings(const MonitorSettings& settings, const GlassSettings& glass) {
   settings_ = settings;
+  pill_.SetFolded(settings.folded);
   pill_.SetGlass(glass);
   panel_.SetGlass(glass);
   loggedNoRoom_ = false;

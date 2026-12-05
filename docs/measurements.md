@@ -24,6 +24,7 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
 | 2026-12-05 01:52 | Dock magnify: idle after hover sweeps | 30 | 1 | 30.1 (30.1) | 0.018 | 6.4 | 3.1 | explorer 0.051% (baseline 0.011%), dwm 0.124% (baseline 0.056%) | 36.1 | PASS |
 | 2026-12-05 02:32 | Settings window (closed), idle | 60 | 1 | 20.1 (20.1) | 0.029 | 24.8 | 6.2 | explorer 0.055% (baseline 0.011%), dwm 0.072% (baseline 0.056%) | 45.1 | PASS |
 | 2026-12-05 02:34 | Settings window open, idle | 60 | 2 | 57.8 (57.9) | 0.035 | 24.4 | 6.7 | explorer 0.033% (baseline 0.011%), dwm 0.127% (baseline 0.056%) | 81.9 | FAIL |
+| 2026-12-05 03:44 | Pill fold, Task Manager click, battery-saver glass | 60 | 1 | 20.1 (20.1) | 0.026 | 40.1 | 17.6 | explorer 0.04% (baseline 0.011%), dwm 0.104% (baseline 0.056%) | 60.1 | PASS |
 
 ## Notes
 
@@ -112,3 +113,12 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
     process exits when the window closes, so the overrun lasts only while the window is open.
     Decided 2026-12-05: the 80 MB budget applies to Vitrail running in the tray, so this row's FAIL
     is accepted. The window's own cost is still measured and reported.
+- **Monitor pill fold, right-click to Task Manager, battery-saver glass, parked-button fix,
+  measured 2026-12-05 03:4x** (on battery, battery saver on). Vitrail 20.1 MB and 0.026% CPU; the
+  fold, the right-click and the power-setting notifications add nothing measurable. Explorer +40 MB
+  and dwm +17.6 MB against a baseline taken at 01:49 in an earlier Explorer session; this Explorer had
+  also opened Task Manager and Paint (thumbnails, icon caches), so the higher Explorer and dwm deltas
+  are not comparable with the 02:3x row. 60 MB of 80 MB, PASS.
+  - test-buttons failed its magnify size checks once in this session: with battery saver on the
+    pills have no blur, so whatever is behind the taskbar shows through, and the pixel measurement
+    counted it (the unmagnified icon "measured" 51 px on a 48 px bar). The rerun passed 12 of 12.

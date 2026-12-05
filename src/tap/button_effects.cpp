@@ -182,6 +182,7 @@ void ButtonEffects::Sync() {
       Attach(*known);  // its template was not applied yet last time
     } else {
       ApplyCorner(*known);  // its size may have changed
+      RefreshIdentity(*known);
     }
   }
   if (overlayCanvas_) {
@@ -802,8 +803,31 @@ void ButtonEffects::OnPointer(const wuxi::PointerRoutedEventArgs& e, bool leavin
   StartFrames();
 }
 
+// Explorer reuses a closed app's button for the next app that opens: the copy must follow.
+void ButtonEffects::RefreshIdentity(Button& b) {
+  if (!b.overlay || !b.item) return;
+  const auto appId = AppIdFromAutomationId(std::wstring(wux::Automation::AutomationProperties::GetAutomationId(b.item)));
+  if (appId == b.appId) return;
+  b.appId = appId;
+  b.hiRes = false;
+  const auto image = b.icon.try_as<wuxc::Image>();
+  const auto copy = b.overlay.try_as<wuxc::Image>();
+  if (!image || !copy) return;
+  const auto cached = iconCache_.find(b.appId);
+  if (cached != iconCache_.end() && cached->second) {
+    copy.Source(cached->second);
+    b.hiRes = true;
+  } else {
+    copy.Source(image.Source());
+    if (!b.appId.empty() && iconTimer_) iconTimer_.Start();
+  }
+}
+
 void ButtonEffects::ActivateDock() {
   MeasureBase();
+  for (auto& b : buttons_) {
+    if (b.baseSize > 0) RefreshIdentity(b);
+  }
   dockActive_ = true;
   amount_ = std::max(amount_, 0.0f);
   LayoutDock();  // place the copies exactly over the real icons before they swap
@@ -1033,7 +1057,12 @@ void ButtonEffects::StopCollapse() {
 void ButtonEffects::LayoutDock() {
   if (!overlayCanvas_) return;
   for (auto& b : buttons_) {
-    if (b.baseSize <= 0) continue;
+    if (b.baseSize <= 0) {
+      // Not on the bar (a closed app's button that Explorer parked for reuse): no copy either.
+      if (b.overlay && b.overlay.Visibility() != wux::Visibility::Collapsed) b.overlay.Visibility(wux::Visibility::Collapsed);
+      continue;
+    }
+    if (b.overlay && b.overlay.Visibility() != wux::Visibility::Visible) b.overlay.Visibility(wux::Visibility::Visible);
     const float distance = b.baseCenter - smoothX_;
     const float scale = ScaleAt(distance);
     const float shift = SpreadAt(distance);

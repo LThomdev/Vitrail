@@ -67,6 +67,7 @@ class GlassWindow {
   int width_ = 0;
   int height_ = 0;
   int deviceToken_ = 0;
+  HPOWERNOTIFY powerNotify_[2] = {};
   GlassSettings glass_;
 
   wuc::Desktop::DesktopWindowTarget target_{nullptr};

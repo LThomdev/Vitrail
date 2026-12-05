@@ -63,7 +63,8 @@ function Get-Dump {
 function Get-AppCorners($dump) {
     $inApp = $false
     foreach ($line in $dump) {
-        if ($line -match 'Taskbar\.(TaskListButton|ExperienceToggleButton|AugmentedEntryPointButton) ') { $inApp = $line -match 'TaskListButton ' }
+        # Closed apps' buttons that Explorer parked off-screen for reuse (negative position) don't count.
+        if ($line -match 'Taskbar\.(TaskListButton|ExperienceToggleButton|AugmentedEntryPointButton) ') { $inApp = $line -match 'TaskListButton  \[\d' }
         if ($inApp -and $line -match '#BackgroundElement .*\[[\d.,-]+ (\d+)x(\d+)\](.*)') {
             if ($line -match 'CornerRadius=([\d.]+)') { [double]$Matches[1] } else { 0 }
         }
