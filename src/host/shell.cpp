@@ -259,6 +259,10 @@ void ShellStyler::Reload() {
   if (HWND tap = FindTapWindow()) PostMessageW(tap, WM_TAP_RELOAD, 0, 0);
 }
 
+void ShellStyler::Post(UINT msg, WPARAM wp, LPARAM lp) {
+  if (HWND tap = FindTapWindow()) PostMessageW(tap, msg, wp, lp);
+}
+
 bool ShellStyler::Dump() {
   HWND tap = FindTapWindow();
   if (!tap) return false;

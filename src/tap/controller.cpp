@@ -240,6 +240,12 @@ void Controller::ScheduleRelayout() {
   PostMessageW(hwnd_, WM_TAP_RELAYOUT, 0, 0);
 }
 
+void Controller::UpdateAppsArea() {
+  for (const auto& styler : stylers_) {
+    if (styler->Primary()) bar_.SetAppsArea(styler->AppsArea());
+  }
+}
+
 void Controller::Track(const wux::UIElement& element) {
   for (auto it = tracked_.begin(); it != tracked_.end();) {
     const auto existing = it->get();
@@ -299,11 +305,24 @@ LRESULT CALLBACK Controller::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         } else if (wp == kSettleTimer) {
           KillTimer(hwnd, kSettleTimer);
           for (const auto& styler : self.stylers_) styler->UpdateLayout();
+          if (self.bar_.Raised() == BarOverFullscreen::Apps) self.UpdateAppsArea();
         }
         return 0;
       case WM_TAP_RELAYOUT:
         self.relayoutPending_ = false;
         for (const auto& styler : self.stylers_) styler->UpdateLayout();
+        if (self.bar_.Raised() == BarOverFullscreen::Apps) self.UpdateAppsArea();
+        return 0;
+      case WM_TAP_HOLE:
+        if (!self.dormant_) {
+          self.bar_.SetHole(static_cast<size_t>(wp >> 32), {static_cast<short>(LOWORD(wp)), static_cast<short>(LOWORD(lp)),
+                                                            static_cast<short>(HIWORD(wp)), static_cast<short>(HIWORD(lp))});
+        }
+        return 0;
+      case WM_TAP_RAISE:
+        if (self.dormant_) return 0;
+        self.UpdateAppsArea();  // first, so the rest of the taskbar never shows
+        self.bar_.Raise(static_cast<BarOverFullscreen>(wp));
         return 0;
       case WM_TAP_RELOAD:
         Log(L"Reloading settings.");
@@ -385,6 +404,7 @@ void Controller::Detach() {
   dormant_ = true;
   KillTimer(hwnd_, kApplyRetryTimer);
   KillTimer(hwnd_, kSettleTimer);
+  bar_.Restore();
   for (const auto& styler : stylers_) {
     try {
       styler->Restore();
@@ -400,6 +420,7 @@ void Controller::Unload() {
   if (shuttingDown_) return;
   shuttingDown_ = true;
 
+  bar_.Restore();
   for (const auto& styler : stylers_) {
     try {
       styler->Restore();

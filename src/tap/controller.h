@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "../shared/glass_settings.h"
+#include "bar_window.h"
 #include "styler.h"
 #include "winrt_includes.h"
 
@@ -57,6 +58,8 @@ class Controller {
   std::vector<winrt::weak_ref<wux::UIElement>> tracked_;
   std::vector<std::unique_ptr<TaskbarStyler>> stylers_;
   GlassSettings settings_;
+  BarWindow bar_;
+  void UpdateAppsArea();  // for BarOverFullscreen::Apps
   bool relayoutPending_ = false;
   bool dormant_ = false;
   int applyRetries_ = 0;

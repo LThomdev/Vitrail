@@ -39,6 +39,9 @@ class ShellStyler {
   // Asks the DLL to write the taskbar's visual tree to tap-tree.txt.
   bool Dump();
 
+  // Posts one of protocol.h's messages to the DLL, if it is there.
+  void Post(UINT msg, WPARAM wp, LPARAM lp);
+
   bool IsActive() const;
   bool Busy() const { return helper_ != nullptr; }
   // Call when WM_VITRAIL_SHELL_DONE arrives.

@@ -188,3 +188,11 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
   - Idle CPU over 40 s: 0.033%. The animations leave no timer behind.
   - Budget: Vitrail about 33 MB, plus about 25 MB in Explorer and 2.5 MB in Start and Quick Settings from
     earlier rows (not measured again, nor was dwm): about 61 MB of 80 MB, PASS.
+- **App bar over full-screen apps, measured 2026-12-07 17:1x** (charging, energy saver off). Private
+  working set, CPU over 30 s.
+  - Desktop: Vitrail 29.6 MB, 0.007%. With a full-screen app in front (edge window waiting): 29.5 MB,
+    0.000%.
+  - Explorer had 146.4 MB and 143.8 MB in the same two moments, minutes after a restart and without a
+    baseline, so what the DLL adds there was not measured again.
+  - Budget: Vitrail about 30 MB (33 MB after opening panels, from the row above), plus about 25 MB in
+    Explorer and 2.5 MB in Start and Quick Settings from earlier rows: about 61 MB of 80 MB, PASS.

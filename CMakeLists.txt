@@ -36,6 +36,7 @@ add_executable(vitrail WIN32
   src/host/main.cpp
   src/host/app.cpp
   src/host/flyouts.cpp
+  src/host/fullscreen_bar.cpp
   src/host/icon.cpp
   src/host/settings.cpp
   src/host/settings_window.cpp
@@ -76,6 +77,7 @@ add_library(vitrail_tap SHARED
   src/tap/tap_main.cpp
   src/tap/controller.cpp
   src/tap/styler.cpp
+  src/tap/bar_window.cpp
   src/tap/button_effects.cpp
   src/tap/icon_loader.cpp
   src/tap/tap.def
@@ -84,7 +86,7 @@ add_library(vitrail_tap SHARED
 set_target_properties(vitrail_tap PROPERTIES OUTPUT_NAME VitrailTap)
 target_include_directories(vitrail_tap PRIVATE "${VITRAIL_SDK_INCLUDE}/cppwinrt")
 target_compile_options(vitrail_tap PRIVATE /bigobj)
-target_link_libraries(vitrail_tap PRIVATE runtimeobject user32 ole32 oleaut32 shell32 advapi32 dxguid)
+target_link_libraries(vitrail_tap PRIVATE runtimeobject user32 gdi32 comctl32 ole32 oleaut32 shell32 advapi32 dxguid)
 
 # VitrailShell.dll: loaded into the Start menu and Quick Settings by a short-lived window hook, to put
 # the same glass on them.

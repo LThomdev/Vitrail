@@ -12,6 +12,7 @@ namespace {
 TaskbarTracker* g_tracker = nullptr;
 constexpr UINT WM_APPBAR_CALLBACK = WM_APP + 60;
 constexpr wchar_t kAppBarClass[] = L"Vitrail.AppBar";
+constexpr UINT_PTR kCheckTimer = 1;
 
 bool SameRect(const RECT& a, const RECT& b) {
   return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
@@ -88,6 +89,7 @@ void CALLBACK TaskbarTracker::OnWinEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, 
   if (event == EVENT_SYSTEM_FOREGROUND) {
     self->fullscreenApp_ = self->ForegroundIsFullscreen();
     self->Update();
+    self->CheckAgainLater();
     // Explorer raises the taskbar when it gets focus; let the widget raise itself above it again.
     if (hwnd == self->taskbar_ && self->onChange_) self->onChange_();
     return;
@@ -102,15 +104,53 @@ void CALLBACK TaskbarTracker::OnWinEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, 
 LRESULT CALLBACK TaskbarTracker::AppBarWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   if (msg == WM_APPBAR_CALLBACK && wp == ABN_FULLSCREENAPP && g_tracker) {
     // Windows also reports the desktop itself as "full screen" after Win+D, so check what is in front.
-    g_tracker->fullscreenApp_ = lp != 0 && g_tracker->ForegroundIsFullscreen();
+    g_tracker->fullscreenApp_ =
+        (lp != 0 || g_tracker->raised_ != BarOverFullscreen::Off) && g_tracker->ForegroundIsFullscreen();
+    g_tracker->Update();
+    g_tracker->CheckAgainLater();
+    return 0;
+  }
+  if (msg == WM_TIMER && wp == kCheckTimer && g_tracker) {
+    if (g_tracker->checks_++ == 0) SetTimer(hwnd, kCheckTimer, 1500, nullptr);
+    else KillTimer(hwnd, kCheckTimer);
+    g_tracker->fullscreenApp_ = g_tracker->ForegroundIsFullscreen();
     g_tracker->Update();
     return 0;
   }
   return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-bool TaskbarTracker::ForegroundIsFullscreen() const {
+// An app can take the focus first and fill the screen a moment later, and Windows' own message can come
+// before either. So look again after half a second and after two seconds.
+void TaskbarTracker::CheckAgainLater() {
+  checks_ = 0;
+  if (appBar_) SetTimer(appBar_, kCheckTimer, 500, nullptr);
+}
+
+void TaskbarTracker::SetRaised(BarOverFullscreen raised) {
+  if (raised == raised_) return;
+  raised_ = raised;
+  fullscreenApp_ = ForegroundIsFullscreen();
+  Update();
+}
+
+bool TaskbarTracker::ShellInFront() const {
   HWND fg = GetForegroundWindow();
+  if (!fg || fg == taskbar_) return true;  // none: the focus is on its way somewhere
+  if (IsDesktopWindow(fg)) return false;
+  wchar_t cls[64] = {};
+  GetClassNameW(fg, cls, 64);
+  if (wcscmp(cls, L"Windows.UI.Core.CoreWindow") == 0) return true;  // Start, Search and other flyouts
+  DWORD shell = 0, pid = 0;
+  GetWindowThreadProcessId(taskbar_, &shell);
+  GetWindowThreadProcessId(fg, &pid);
+  if (pid == GetCurrentProcessId()) return true;
+  return pid == shell && wcscmp(cls, L"CabinetWClass") != 0;  // not a folder window
+}
+
+bool TaskbarTracker::ForegroundIsFullscreen() {
+  HWND fg = GetForegroundWindow();
+  if (raised_ != BarOverFullscreen::Off && ShellInFront()) return fullscreenApp_;
   if (!fg || fg == taskbar_ || IsDesktopWindow(fg)) return false;
   DWORD pid = 0;
   GetWindowThreadProcessId(fg, &pid);
@@ -121,6 +161,7 @@ bool TaskbarTracker::ForegroundIsFullscreen() const {
   if (!GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)) return false;
   // Covers the whole monitor and has no caption: a full-screen game, video or slideshow.
   const LONG_PTR style = GetWindowLongPtrW(fg, GWL_STYLE);
+  fullscreenHere_ = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(taskbar_, MONITOR_DEFAULTTOPRIMARY);
   return rc.left <= mi.rcMonitor.left && rc.top <= mi.rcMonitor.top && rc.right >= mi.rcMonitor.right &&
          rc.bottom >= mi.rcMonitor.bottom && (style & WS_CAPTION) != WS_CAPTION;
 }
@@ -144,7 +185,7 @@ void TaskbarTracker::Update() {
     // Centered app buttons start well away from the left edge (the widgets button sits there).
     next.centered = next.startKnown && (next.start.left - next.taskbar.left) > (next.taskbar.right - next.taskbar.left) / 5;
   }
-  next.fullscreen = fullscreenApp_;
+  next.fullscreen = fullscreenApp_ && raised_ != BarOverFullscreen::Whole;
   const bool changed = next.found != layout_.found || !SameRect(next.taskbar, layout_.taskbar) ||
                        !SameRect(next.tray, layout_.tray) || !SameRect(next.start, layout_.start) ||
                        next.hidden != layout_.hidden || next.fullscreen != layout_.fullscreen;

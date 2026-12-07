@@ -93,6 +93,9 @@ constexpr char kDefaults[] =
     "; it. 1 = on, 0 = off\r\n"
     "HoverIndicator=1\r\n"
     "HoverGlow=0\r\n"
+    "; What comes up over a full-screen app when the pointer is on the bottom edge of the screen: apps (only\r\n"
+    "; the app buttons), all (the whole taskbar) or off\r\n"
+    "FullscreenBar=apps\r\n"
     "; The same glass on the Start menu and on Quick Settings (Win+A): 1 = on, 0 = Windows' own look\r\n"
     "StartGlass=1\r\n"
     "QuickSettingsGlass=1\r\n"
@@ -152,6 +155,10 @@ constexpr LaterKey kLaterKeys[] = {
      "; The running indicator under the icon the pointer is on grows into a bright bar (a faint dot for\r\n"
      "; apps that aren't open), with Magnify above 0: 1 = on, 0 = off\r\n"
      "HoverIndicator=1\r\n"},
+    {L"FullscreenBar",
+     "; What comes up over a full-screen app when the pointer is on the bottom edge of the screen: apps (only\r\n"
+     "; the app buttons), all (the whole taskbar) or off\r\n"
+     "FullscreenBar=apps\r\n"},
 };
 
 constexpr char kOldCornerComment[] = "; Corner radius in pixels, or -1 for fully rounded pills\r\n";
@@ -250,6 +257,10 @@ GlassSettings GlassSettings::LoadFrom(const std::wstring& path, const wchar_t* s
   s.activeHighlight = ini.Int(L"ActiveHighlight", 1, 0, 1) != 0;
   s.hoverGlow = ini.Int(L"HoverGlow", 0, 0, 1) != 0;
   s.hoverIndicator = ini.Int(L"HoverIndicator", 1, 0, 1) != 0;
+  const std::wstring bar = ini.String(L"FullscreenBar", L"apps");
+  s.fullscreenBar = _wcsicmp(bar.c_str(), L"off") == 0   ? BarOverFullscreen::Off
+                    : _wcsicmp(bar.c_str(), L"all") == 0 ? BarOverFullscreen::Whole
+                                                         : BarOverFullscreen::Apps;
   s.startGlass = ini.Int(L"StartGlass", 1, 0, 1) != 0;
   s.quickSettingsGlass = ini.Int(L"QuickSettingsGlass", 1, 0, 1) != 0;
   s.Resolve();
@@ -290,6 +301,9 @@ std::vector<std::pair<const wchar_t*, std::wstring>> Values(const GlassSettings&
       {L"ActiveHighlight", g.activeHighlight ? L"1" : L"0"},
       {L"HoverGlow", g.hoverGlow ? L"1" : L"0"},
       {L"HoverIndicator", g.hoverIndicator ? L"1" : L"0"},
+      {L"FullscreenBar", g.fullscreenBar == BarOverFullscreen::Off     ? L"off"
+                         : g.fullscreenBar == BarOverFullscreen::Whole ? L"all"
+                                                                       : L"apps"},
   };
 }
 

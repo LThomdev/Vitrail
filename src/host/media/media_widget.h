@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "../../shared/glass_settings.h"
@@ -30,6 +31,8 @@ class MediaWidget {
   // Places the pill. `neighbor` is the system monitor pill's rectangle when it is shown, so the two
   // never overlap.
   void Position(const RECT* neighbor);
+  bool PillRect(RECT& rect) const;  // false while it is hidden
+  std::function<void()> onLayout;   // the pill may have come, gone or changed its width
   // Right edge of the Widgets button's pill in pixels from the taskbar's left edge, from VitrailTap.dll
   // (0 = no Widgets button, -1 = not known: safe mode or Explorer still starting).
   void SetWidgetsEdge(int pixels);

@@ -97,6 +97,13 @@ void MediaWidget::OnChanged() {
   panel_.SetState(&sessions_->State());
   if (!sessions_->State().present) panel_.Close();
   Position(hasNeighbor_ ? &neighbor_ : nullptr);
+  if (onLayout) onLayout();
+}
+
+bool MediaWidget::PillRect(RECT& rect) const {
+  if (!ok_ || !pill_.IsShown()) return false;
+  rect = pill_.Bounds();
+  return true;
 }
 
 void MediaWidget::Position(const RECT* neighbor) {

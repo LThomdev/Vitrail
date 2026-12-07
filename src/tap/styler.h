@@ -32,6 +32,12 @@ class TaskbarStyler {
   void UpdateLayout();
   void Restore();
 
+  // The taskbar with the tray and clock, rather than one on another display.
+  bool Primary() const { return trayPanel_ != nullptr; }
+  // The app pills in pixels from the taskbar window's top left corner, full height, with the free space
+  // beside them that a Dock magnify can spread into.
+  std::vector<RECT> AppsArea() const;
+
   template <typename F>
   void OnLayoutChanged(F&& handler) { layoutHandler_ = std::forward<F>(handler); }
 

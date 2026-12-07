@@ -32,6 +32,7 @@ constexpr GUID kEnergySaverStatus = {0x550E8400, 0xE29B, 0x41D4, {0xA7, 0x16, 0x
 // The last value Windows sent for kEnergySaverStatus: 0 = off. On Windows 11 this is the only one that is
 // right when energy saver starts by itself at a low battery; the two older ones still say "off" then.
 DWORD g_energySaver = 0;
+bool g_energySaverKnown = false;
 
 // DWM only hands a window its blurred backdrop while transparency effects are on and battery saver is
 // off; otherwise the backdrop brush draws black. The taskbar's acrylic turns into a plain colour then,
@@ -59,8 +60,10 @@ void LogBackdrop(bool available) {
 // What Windows' taskbar acrylic falls back to.
 constexpr UINT32 kPlainDark = 0x1C1C1C, kPlainLight = 0xEEEEEE;
 
-constexpr UINT_PTR kHideTimer = 0x7601, kResizeTimer = 0x7602, kSlideTimer = 0x7603, kDrawTimer = 0x7604;
+constexpr UINT_PTR kHideTimer = 0x7601, kResizeTimer = 0x7602, kSlideTimer = 0x7603, kDrawTimer = 0x7604,
+                   kBlurTimer = 0x7605;
 constexpr ULONGLONG kFrame = 16;  // ms, least time between two redraws
+constexpr UINT kBlurDelay = 1000;  // ms from the end of energy saver until the blur comes back
 
 // Milliseconds. Closing is quicker than opening, so nothing feels held up.
 constexpr int kFadeIn = 130, kGrow = 240, kFadeOut = 120, kMove = 240;
@@ -130,10 +133,16 @@ bool GlassWindow::Create(DWORD exStyle, const wchar_t* title) {
   scale_ = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f;
   ReadTheme();
 
-  const BOOL on = TRUE;
-  DwmSetWindowAttribute(hwnd_, kDwmUseHostBackdropBrush, &on, sizeof(on));
   powerNotify_[0] = RegisterPowerSettingNotification(hwnd_, &kPowerSavingStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
   powerNotify_[1] = RegisterPowerSettingNotification(hwnd_, &kEnergySaverStatus, DEVICE_NOTIFY_WINDOW_HANDLE);
+  // Windows answers with a message. The first window waits for it (a few ms): see AllowBackdrop.
+  for (const ULONGLONG start = GetTickCount64(); !g_energySaverKnown && GetTickCount64() - start < 500;) {
+    MSG msg;
+    if (PeekMessageW(&msg, hwnd_, WM_POWERBROADCAST, WM_POWERBROADCAST, PM_REMOVE)) DispatchMessageW(&msg);
+    else MsgWaitForMultipleObjectsEx(0, nullptr, 20, QS_ALLINPUT, 0);
+  }
+  if (!g_energySaverKnown) Log(L"Windows didn't report the energy saver state; assuming it is off.");
+  g_energySaverKnown = true;
 
   auto& comp = Composition::Get();
   const auto compositor = comp.Compositor();
@@ -184,6 +193,7 @@ void GlassWindow::BuildBackdrop() {
     backdrop_.Brush(nullptr);
     return;
   }
+  if (shown_) AllowBackdrop();
   switch (glass_.blur) {
     case GlassSettings::Blur::None:
       backdrop_.Brush(nullptr);
@@ -201,6 +211,15 @@ void GlassWindow::BuildBackdrop() {
       break;
     }
   }
+}
+
+// DWM decides once whether a window gets a real backdrop: when a window that asks for one is first on
+// screen. If energy saver is on at that moment, the backdrop stays black for good, also after energy
+// saver ends. So ask only once there is a blur to be had.
+void GlassWindow::AllowBackdrop() {
+  if (backdropAllowed_ || !blurAvailable_) return;
+  const BOOL on = TRUE;
+  backdropAllowed_ = SUCCEEDED(DwmSetWindowAttribute(hwnd_, kDwmUseHostBackdropBrush, &on, sizeof(on)));
 }
 
 void GlassWindow::SetBounds(int x, int y, int width, int height, bool animate) {
@@ -337,6 +356,7 @@ void GlassWindow::Show(bool show, bool activate) {
     KillTimer(hwnd_, kHideTimer);
     if (wasClosing || drawPending_) Draw();
     if (activate) before_ = GetForegroundWindow();
+    AllowBackdrop();
     FadeIn(wasClosing);
     ShowWindow(hwnd_, activate ? SW_SHOW : SW_SHOWNOACTIVATE);
     if (activate) SetForegroundWindow(hwnd_);
@@ -466,6 +486,11 @@ void GlassWindow::Draw() {
   const float w = width_ / scale_, h = height_ / scale_;
   const float radius = std::min(CornerRadius(w, h), std::min(w, h) / 2.0f);
   const D2D1_ROUNDED_RECT shape{D2D1::RectF(0, 0, w, h), radius, radius};
+  // The rim is one DIP in whole pixels. The tint stops at it, as on the taskbar pills (a XAML Border
+  // doesn't paint its background under its border), so the edge is the bare blur plus the rim light.
+  const float edgeWidth = std::max(1.0f, std::round(scale_)) / scale_, middle = edgeWidth / 2;
+  const float innerRadius = std::max(0.0f, radius - edgeWidth);
+  const D2D1_ROUNDED_RECT inner{D2D1::RectF(edgeWidth, edgeWidth, w - edgeWidth, h - edgeWidth), innerRadius, innerRadius};
 
   winrt::com_ptr<ID2D1SolidColorBrush> brush;
   if (!blurAvailable_ && glass_.blur != GlassSettings::Blur::None) {
@@ -475,13 +500,13 @@ void GlassWindow::Draw() {
   } else {
     dc->CreateSolidColorBrush(FromArgb(glass_.tint), brush.put());
   }
-  dc->FillRoundedRectangle(shape, brush.get());
+  dc->FillRoundedRectangle(inner, brush.get());
   if (highlight_ > 0) {
     brush->SetColor(lightTheme_ ? D2D1::ColorF(0xFFFFFF, 0.25f * highlight_) : D2D1::ColorF(0xFFFFFF, 0.08f * highlight_));
-    dc->FillRoundedRectangle(shape, brush.get());
+    dc->FillRoundedRectangle(inner, brush.get());
   }
 
-  // Rim light: a 1 px edge that is brightest at the top, like the taskbar pills.
+  // Rim light: a thin edge that is brightest at the top, like the taskbar pills.
   const float rim = glass_.rimLight / 100.0f;
   if (rim > 0) {
     const UINT32 rgb = glass_.rimColor & 0xFFFFFF;
@@ -493,8 +518,9 @@ void GlassWindow::Draw() {
     winrt::com_ptr<ID2D1LinearGradientBrush> gradient;
     dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0, 0}, {0, h}), collection.get(),
                                   gradient.put());
-    const D2D1_ROUNDED_RECT edge{D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), radius - 0.5f, radius - 0.5f};
-    dc->DrawRoundedRectangle(edge, gradient.get(), 1.0f / scale_);
+    const D2D1_ROUNDED_RECT edge{D2D1::RectF(middle, middle, w - middle, h - middle), std::max(0.0f, radius - middle),
+                                 std::max(0.0f, radius - middle)};
+    dc->DrawRoundedRectangle(edge, gradient.get(), edgeWidth);
   }
   // Outline, the same as on the taskbar pills: inside the shape, outlineWidth DIPs wide.
   if (glass_.outlineWidth > 0) {
@@ -538,6 +564,10 @@ LRESULT GlassWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
       else if (wp == kResizeTimer) FinishResize();
       else if (wp == kSlideTimer) SlideStep();
       else if (wp == kDrawTimer) Draw();
+      else if (wp == kBlurTimer) {
+        KillTimer(hwnd_, kBlurTimer);
+        BuildBackdrop();
+      }
       else break;
       return 0;
     case WM_ACTIVATE:
@@ -566,8 +596,11 @@ LRESULT GlassWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lp);
         if (setting && setting->PowerSetting == kEnergySaverStatus && setting->DataLength >= sizeof(DWORD)) {
           memcpy(&g_energySaver, setting->Data, sizeof(DWORD));
+          g_energySaverKnown = true;
         }
-        BuildBackdrop();
+        // The plain colour at once, the blur a moment after DWM has it again.
+        if (backdrop_ && !blurAvailable_ && BackdropAvailable()) SetTimer(hwnd_, kBlurTimer, kBlurDelay, nullptr);
+        else BuildBackdrop();
         return TRUE;
       }
       break;

@@ -40,8 +40,9 @@ The Windows 11 taskbar is XAML running inside explorer.exe. Vitrail uses XAML Di
 documented API that Visual Studio's Live Visual Tree uses: a short-lived helper (`Vitrail.exe --inject`)
 calls `InitializeXamlDiagnosticsEx`, and Windows loads `VitrailTap.dll` into Explorer. The DLL hides the
 taskbar's background rectangles (opacity 0, originals kept) and adds its own pill shapes behind the
-buttons. It changes nothing else, and it puts everything back on quit, on safe mode, and by itself if
-Vitrail dies.
+buttons. It also cuts holes in the taskbar's window where Vitrail's own pills are, so that they get their
+clicks even while the taskbar has the focus, and brings the taskbar up over full-screen apps (see
+[below](#full-screen-apps)). It puts everything back on quit, on safe mode, and by itself if Vitrail dies.
 
 Glass settings live in `%LOCALAPPDATA%\Vitrail\settings.ini` under `[Glass]`. Change them in the
 settings window (see [Settings window](#settings-window)) or edit the file (tray menu → Edit
@@ -60,6 +61,7 @@ settings.ini). Either way they apply as soon as the file is saved:
 | `CornerRadius` | 0–32 px, for the parts that aren't pills and for the panels |
 | `Inset`, `Padding`, `GroupGap` | gap above and below, space around the icons, gap that splits groups |
 | `Magnify`, `RoundHighlights`, `HoverHighlight`, `ActiveHighlight`, `HoverIndicator`, `HoverGlow` | the app button effects below |
+| `FullscreenBar` | what the bottom edge of the screen brings up over a full-screen app: `apps` (default), `all` or `off` (see [below](#full-screen-apps)) |
 | `StartGlass`, `QuickSettingsGlass` | `1` = the same glass on the Start menu and on Quick Settings (see [below](#start-and-quick-settings-glass)), `0` = Windows' own look |
 
 Settings files from before the pill keys keep their look: `CornerRadius=-1` (round) becomes all
@@ -138,6 +140,24 @@ Things worth knowing:
   them. Vitrail detects this and relaunches itself through explorer.exe. Command-line switches such as
   `--safe` are lost in that relaunch, so hold Shift instead.
 
+## Full-screen apps
+
+Move the pointer to the bottom edge of the screen while an app is full screen, and the app icons (with
+Start) slide up over it, with the glass, the magnify and the window previews. The app keeps the focus until
+you click an icon. The icons go again when the pointer leaves them.
+
+- `FullscreenBar=all` brings up the whole taskbar with Vitrail's pills, and `off` leaves full-screen apps
+  alone. It is also in the settings window, under Full-screen apps.
+- It works with and without Windows' auto-hide. A taskbar that doesn't auto-hide appears at once instead of
+  sliding in.
+- It waits a tenth of a second, so brushing the edge does nothing. It also does nothing while a mouse
+  button is down or the app hides the pointer, as games that steer with the mouse do.
+- It needs the taskbar DLL, so not in safe mode, and it works on the display with the main taskbar.
+- Not tested with games. One that takes over the display (exclusive full screen) may not show anything over
+  it; borderless or windowed full screen is like any other app.
+- Nothing polls: an invisible window, one pixel high, lies along the bottom edge while an app is full
+  screen. The bottom row of pixels therefore doesn't reach the app.
+
 ## Settings window
 
 Tray menu → Settings… (or starting `Vitrail.exe` again while it runs) opens a window
@@ -179,7 +199,7 @@ closes the panel.
   out the network speeds. They are still in the panel.
 - The pill is one of Vitrail's own windows, placed over the taskbar. It doesn't change the taskbar,
   so it also runs in safe mode. It hides when the taskbar auto-hides, when a full-screen app is in
-  front, or when there is no room.
+  front (unless `FullscreenBar=all` brought the taskbar up), or when there is no room.
 - Settings are in `settings.ini` under `[Monitor]`: `Enabled` (1 or 0), `Position` (`auto`,
   `right` = left of the tray, `left` = left of the app buttons; `auto` tries right first) and
   `Folded` (1 or 0). The pill uses the `[Glass]` settings too.
@@ -187,7 +207,7 @@ closes the panel.
   off in Windows' settings, Windows gives no blurred backdrop to normal windows (it comes out black)
   and the taskbar's own glass turns into a plain dark or light colour. Vitrail's pills and panels then
   use the same plain colour under the tint, so everything still matches. The blur comes back by itself
-  when battery saver turns off.
+  about a second after battery saver turns off.
 - **Motion.** Panels grow out of their pill and fade when they close, and the pills slide and fade.
   Windows' compositor runs the animations without extra images or redraws. With Windows' "Animation
   effects" setting off, everything opens and closes at once.
@@ -350,11 +370,17 @@ How it works:
 powershell -STA -ExecutionPolicy Bypass -File tools\test-m4.ps1
 ```
 
+```powershell
+powershell -STA -ExecutionPolicy Bypass -File tools\test-fullscreen.ps1
+```
+
 test-m1 uses the real taskbar and restarts Explorer up to 4 times. test-m2 moves the mouse, clicks
 the monitor pill, opens a full-screen window and restarts Explorer once, so leave the mouse alone
 while it runs. test-buttons moves the mouse over the app icons and toggles the button settings. Both leave Vitrail stopped and `settings.ini` as it was.
 test-m4 uses the clipboard, the keyboard and the mouse for about a minute. It moves your own history
 aside and puts it, the clipboard and `settings.ini` back.
+test-fullscreen covers the screen with a striped window, moves the mouse and switches auto-hide off and on
+for about a minute and a half. It leaves Vitrail stopped.
 
 ```powershell
 .\tools\measure.ps1 -Baseline

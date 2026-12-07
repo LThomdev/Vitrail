@@ -9,8 +9,10 @@
 #include "../shared/glass_settings.h"
 #include "../shared/log.h"
 #include "../shared/paths.h"
+#include "../shared/protocol.h"
 #include "clipboard/clip_widget.h"
 #include "flyouts.h"
+#include "fullscreen_bar.h"
 #include "icon.h"
 #include "media/media_widget.h"
 #include "monitor/monitor_widget.h"
@@ -138,15 +140,19 @@ class App {
   void UpdateMedia();
   void UpdateClipboard();
   void PositionWidgets();
+  void UpdateHoles(bool all = false);
+  void UpdateFullscreenBar();
   void OpenSettingsWindow();
   void CloseSettingsWindow();
 
   std::unique_ptr<ShellStyler> styler_;
   std::unique_ptr<FlyoutStyler> flyouts_;  // the glass on Start and Quick Settings
   std::unique_ptr<ui::TaskbarTracker> tracker_;  // shared by the widgets (one per process)
+  std::unique_ptr<FullscreenBar> fullscreenBar_;
   std::unique_ptr<monitor::MonitorWidget> monitor_;
   std::unique_ptr<media::MediaWidget> media_;
   std::unique_ptr<clipboard::ClipWidget> clipboard_;
+  RECT holes_[kBarHoles]{};  // where the DLL was told that the pills are
   int widgetsEdge_ = -1;  // where the Widgets pill ends (from VitrailTap.dll), -1 = not known
   FILETIME settingsWriteTime_{};
   bool shellApplied_ = false;  // the DLL confirmed it is running in the current explorer.exe
@@ -212,6 +218,12 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   media::MediaSettings::WriteDefaultsIfMissing();
   clipboard::ClipboardSettings::WriteDefaultsIfMissing();
   tracker_ = std::make_unique<ui::TaskbarTracker>([this] { PositionWidgets(); });
+  fullscreenBar_ = std::make_unique<FullscreenBar>(
+      *tracker_,
+      [this](BarOverFullscreen mode) {
+        if (styler_) styler_->Post(WM_TAP_RAISE, static_cast<WPARAM>(mode), 0);
+      },
+      [this] { PositionWidgets(); });
   UpdateMonitor();
   UpdateMedia();
   UpdateClipboard();
@@ -266,6 +278,7 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   }
   if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
 
+  fullscreenBar_.reset();
   clipboard_.reset();
   media_.reset();
   monitor_.reset();
@@ -304,6 +317,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_VITRAIL_WIDGETS_EDGE:
       widgetsEdge_ = static_cast<int>(wp);
       if (media_) media_->SetWidgetsEdge(widgetsEdge_);
+      UpdateHoles();
       return 0;
 
     case WM_VITRAIL_TRAY:
@@ -463,6 +477,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           if (styler_) styler_->Unload(3000);
           if (flyouts_) flyouts_->NoteExplorerRestart();
           shellApplied_ = false;
+          UpdateFullscreenBar();
           explorerRestartRequested_ = true;  // set first: TaskbarCreated can arrive during the restart
           if (!RestartExplorer()) explorerRestartRequested_ = false;
           break;
@@ -595,6 +610,7 @@ void App::SetSafeMode(bool on, SafeReason reason) {
     styler_->Restore(3000);
     if (flyouts_) flyouts_->Restore(3000);
     shellApplied_ = false;
+    UpdateFullscreenBar();
   } else {
     styler_->Apply();
     if (flyouts_) flyouts_->Apply();
@@ -612,6 +628,7 @@ void App::OnSettingsFileChanged() {
   UpdateMonitor();
   UpdateMedia();
   UpdateClipboard();
+  UpdateFullscreenBar();
   const Settings fresh = Settings::Load();
   if (fresh.startWithWindows != settings_.startWithWindows) ApplyStartWithWindows(fresh.startWithWindows);
   settings_.startWithWindows = fresh.startWithWindows;
@@ -679,6 +696,7 @@ void App::UpdateMedia() {
     return;
   }
   media_->SetWidgetsEdge(widgetsEdge_);
+  media_->onLayout = [this] { UpdateHoles(); };
   PositionWidgets();
 }
 
@@ -707,6 +725,30 @@ void App::PositionWidgets() {
   const RECT* neighbor = monitorShown ? &monitorPill : nullptr;
   if (clipShown && (!neighbor || clipPill.left < neighbor->left)) neighbor = &clipPill;
   if (media_) media_->Position(neighbor);
+  UpdateHoles();
+  if (fullscreenBar_) fullscreenBar_->Update();
+}
+
+// Tells VitrailTap.dll where the pills are on the taskbar, so that it lets their clicks through.
+void App::UpdateHoles(bool all) {
+  if (!styler_ || !tracker_) return;
+  RECT pills[kBarHoles]{};
+  if (monitor_ && !monitor_->PillRect(pills[0])) pills[0] = {};
+  if (clipboard_ && !clipboard_->PillRect(pills[1])) pills[1] = {};
+  if (media_ && !media_->PillRect(pills[2])) pills[2] = {};
+  const RECT& bar = tracker_->Layout().taskbar;
+  for (size_t i = 0; i < kBarHoles; ++i) {
+    if (!IsRectEmpty(&pills[i])) OffsetRect(&pills[i], -bar.left, -bar.top);
+    if (!all && EqualRect(&pills[i], &holes_[i])) continue;
+    holes_[i] = pills[i];
+    const WPARAM across = static_cast<DWORD>(MAKELONG(pills[i].left, pills[i].right));
+    styler_->Post(WM_TAP_HOLE, across | static_cast<WPARAM>(i) << 32, MAKELPARAM(pills[i].top, pills[i].bottom));
+  }
+}
+
+void App::UpdateFullscreenBar() {
+  if (!fullscreenBar_) return;
+  fullscreenBar_->SetMode(shellApplied_ ? GlassSettings::Load().fullscreenBar : BarOverFullscreen::Off);
 }
 
 void App::OnShellDone(HRESULT hr) {
@@ -746,6 +788,8 @@ void App::OnShellDone(HRESULT hr) {
     styler_->Restore(3000);
     shellApplied_ = false;
   }
+  UpdateHoles(true);
+  UpdateFullscreenBar();
 }
 
 void App::OnTaskbarCreated() {
@@ -772,6 +816,7 @@ void App::OnExplorerRestarted() {
   if (safe_ || !shellApplied_) return;
   // Explorer restarted, and our DLL went with it.
   shellApplied_ = false;
+  UpdateFullscreenBar();
   if (RecordExplorerRestart()) {
     settings_.safeMode = true;
     settings_.Save();

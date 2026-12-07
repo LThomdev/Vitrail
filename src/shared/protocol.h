@@ -32,6 +32,15 @@ inline constexpr UINT WM_TAP_DUMP = WM_APP + 22;    // write the taskbar's visua
 inline constexpr UINT WM_TAP_ATTACH = WM_APP + 23;  // wParam = host pid: follow this host and apply the style
 inline constexpr UINT WM_TAP_DETACH = WM_APP + 24;  // restore the taskbar and go dormant (quit, safe mode)
 
+// Where one of Vitrail's own pills is, so the taskbar leaves its clicks alone. wParam = left | right << 16
+// | index << 32 (index below kBarHoles), lParam = top | bottom << 16, in pixels from the taskbar window's
+// top left corner. All 0: that pill is hidden.
+inline constexpr UINT WM_TAP_HOLE = WM_APP + 25;
+inline constexpr size_t kBarHoles = 3;
+
+// wParam = BarOverFullscreen: bring the taskbar in front of a full-screen app, or (Off) put it back.
+inline constexpr UINT WM_TAP_RAISE = WM_APP + 26;
+
 // VitrailShell.dll puts the glass on the Start menu (StartMenuExperienceHost.exe) and Quick Settings
 // (ShellHost.exe). XAML Diagnostics refuses those processes, so the host loads it with a short-lived
 // WH_GETMESSAGE hook (export "ShellHook"); the DLL then keeps itself loaded. It creates a message-only

@@ -358,7 +358,33 @@ process list is only queried while its panel is open.
   set past 200 MB, and most of it stayed. Redraws are now at least 16 ms apart.
 - **The taskbar in front of the pills:** while the taskbar itself has the focus, Windows puts it in a
   higher window band (`GetWindowBand` 6) that normal topmost windows can't reach. The pills stay visible
-  through it, but clicks go to the taskbar until another window gets the focus. Not solved.
+  through it, but clicks went to the taskbar until another window got the focus. Solved, see 4e3.
+
+## 4e3. Findings for the pills' blur, their clicks and full-screen apps (2026-12-07, build 26300)
+
+- **Black pills after energy saver:** DWM decides once whether a window gets a real host backdrop, when a
+  window with `DWMWA_USE_HOSTBACKDROPBRUSH` is first shown. During energy saver it gets black, for good:
+  a new brush, a new target or switching the attribute off and on don't help. First shown before energy
+  saver, it keeps working. Without the attribute until energy saver is over, it works too. So `GlassWindow`
+  sets the attribute only when there is a blur, and the first window waits for Windows to report the state.
+- **The edge:** a XAML `Border` doesn't paint its background under its border, so the taskbar pills' edge is
+  the bare blur plus the rim light. Vitrail's own windows had the tint there too, which made the edge
+  darker. Now the same (measured on the top row: 255,192,168 against 253,193,170 on the tray).
+- **Still different:** a host backdrop blurs only what is behind the visible shape. The clipboard button is
+  40 px wide, so over a strong pattern it can take the colour of the one stripe behind it, while a wide
+  pill averages many.
+- **Clicks while the taskbar has the focus:** a window region on `Shell_TrayWnd` with holes where the pills
+  are. Hit tests then reach the pill below, whatever the window band. The taskbar draws nothing there, and
+  its XAML input and auto-hide are not affected.
+- **Raising the taskbar over a full-screen app:** Explorer takes it out of the topmost windows and undoes
+  any `SetWindowPos` to put it back in its `WM_WINDOWPOSCHANGING` (the call still returns true). With a
+  subclass that has the last word there it works, without taking the focus, and Explorer's own auto-hide
+  slides it in and out. The region that leaves only the app buttons keeps the top two rows: they are the
+  strip that an auto-hidden taskbar leaves on the screen, and it reacts to the pointer there.
+- **Putting it back:** it has to go behind the window that was full screen when it was raised. The window in
+  front at that moment can be one of Vitrail's panels, and then the taskbar stayed on top of the app.
+- **Full screen a moment later:** an app can take the focus before it fills the screen, so Vitrail looks
+  again 0.5 and 2 seconds after the focus changed.
 
 ## 4f. Findings during milestone 5 (Start and Quick Settings, build 26300)
 

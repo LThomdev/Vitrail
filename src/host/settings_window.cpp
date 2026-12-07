@@ -222,6 +222,11 @@ std::wstring PageXaml() {
              Row(nullptr, L"Hover glow", L"A soft light behind the icon under the pointer. Needs Magnify.",
                  ToggleXaml(L"HoverGlowToggle"))});
 
+  x += Card(L"Full-screen apps",
+            {Row(nullptr, L"Bottom edge of the screen",
+                 L"What comes up over a full-screen app when you move the pointer there.",
+                 ComboXaml(L"FullscreenBarBox", {L"Only the app icons", L"The whole taskbar", L"Nothing"}))});
+
   x += Card(L"Start and Quick Settings",
             {Row(nullptr, L"Glass on Start",
                  L"The same tint, rim light, outline and corners as the taskbar, on Windows' own blur (the extra "
@@ -700,6 +705,14 @@ void SettingsWindow::Wire() {
   WireToggle(L"ActiveHighlightToggle", [this](bool on) { glass_.activeHighlight = on; });
   WireToggle(L"HoverGlowToggle", [this](bool on) { glass_.hoverGlow = on; });
   WireToggle(L"HoverIndicatorToggle", [this](bool on) { glass_.hoverIndicator = on; });
+  Find<wuxc::ComboBox>(L"FullscreenBarBox").SelectionChanged([this](const auto& sender, const auto&) {
+    const int i = sender.template as<wuxc::ComboBox>().SelectedIndex();
+    if (loading_ || i < 0) return;
+    glass_.fullscreenBar = i == 1   ? BarOverFullscreen::Whole
+                           : i == 2 ? BarOverFullscreen::Off
+                                    : BarOverFullscreen::Apps;
+    Changed();
+  });
   WireToggle(L"StartGlassToggle", [this](bool on) { glass_.startGlass = on; });
   WireToggle(L"QuickSettingsGlassToggle", [this](bool on) { glass_.quickSettingsGlass = on; });
 
@@ -853,6 +866,10 @@ void SettingsWindow::ShowValues() {
   Find<wuxc::ToggleSwitch>(L"ActiveHighlightToggle").IsOn(glass_.activeHighlight);
   Find<wuxc::ToggleSwitch>(L"HoverGlowToggle").IsOn(glass_.hoverGlow);
   Find<wuxc::ToggleSwitch>(L"HoverIndicatorToggle").IsOn(glass_.hoverIndicator);
+  Find<wuxc::ComboBox>(L"FullscreenBarBox")
+      .SelectedIndex(glass_.fullscreenBar == BarOverFullscreen::Whole ? 1
+                     : glass_.fullscreenBar == BarOverFullscreen::Off ? 2
+                                                                      : 0);
   Find<wuxc::ToggleSwitch>(L"StartGlassToggle").IsOn(glass_.startGlass);
   Find<wuxc::ToggleSwitch>(L"QuickSettingsGlassToggle").IsOn(glass_.quickSettingsGlass);
   Find<wuxc::ToggleSwitch>(L"MonitorToggle").IsOn(other_.monitorOn);

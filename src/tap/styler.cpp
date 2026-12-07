@@ -378,6 +378,32 @@ void TaskbarStyler::UpdateLayout() {
   ReportWidgetsEdge();
 }
 
+std::vector<RECT> TaskbarStyler::AppsArea() const {
+  std::vector<RECT> area;
+  if (!applied_ || !Alive() || parts_.size() != baseRects_.size()) return area;
+  const auto root = backgroundGrid_.XamlRoot();
+  if (!root) return area;
+  const double scale = root.RasterizationScale();
+  const float originX = backgroundGrid_.TransformToVisual(nullptr).TransformPoint({0, 0}).X;
+  const auto px = [&](float x) { return static_cast<LONG>(std::lround((originX + x) * scale)); };
+  const LONG height = static_cast<LONG>(std::ceil(root.Size().Height * scale));
+  constexpr float kSpread = 160;
+  for (size_t i = 0; i < baseRects_.size(); ++i) {
+    if (parts_[i] != Part::Apps) continue;
+    const auto& r = baseRects_[i];
+    float left = std::max(0.0f, r.X - kSpread);
+    float right = std::min(static_cast<float>(backgroundGrid_.ActualWidth()), r.X + r.Width + kSpread);
+    for (size_t k = 0; k < baseRects_.size(); ++k) {
+      if (parts_[k] == Part::Apps) continue;
+      const auto& other = baseRects_[k];
+      if (other.X + other.Width <= r.X) left = std::max(left, other.X + other.Width);
+      else if (other.X >= r.X + r.Width) right = std::min(right, other.X);
+    }
+    area.push_back({px(left), 0, px(right), height});
+  }
+  return area;
+}
+
 void TaskbarStyler::ReportWidgetsEdge() {
   const auto root = backgroundGrid_.XamlRoot();
   const double scale = root ? root.RasterizationScale() : 1.0;

@@ -27,6 +27,10 @@ inline constexpr UINT WM_VITRAIL_COMMAND = WM_APP + 2;  // wParam = RemoteComman
 // physical pixels from the taskbar window's left edge (0 = no Widgets button on the left).
 inline constexpr UINT WM_VITRAIL_WIDGETS_EDGE = WM_APP + 10;
 
+// What comes up over a full-screen app when the pointer is on the bottom edge of the screen: nothing, only
+// the app buttons with Start, or the whole taskbar with Vitrail's pills.
+enum class BarOverFullscreen : int { Off = 0, Apps = 1, Whole = 2 };
+
 enum class RemoteCommand : WPARAM {
   AlreadyRunning = 1,  // a second copy was started: tell the user
   Quit = 2,            // normal quit (Vitrail.exe --quit)

@@ -38,6 +38,7 @@ struct GlassSettings {
   bool activeHighlight = true;    // Windows' highlight behind the app whose window is in front
   bool hoverGlow = false;         // soft light behind the magnified icon under the pointer (needs magnify)
   bool hoverIndicator = true;     // the hovered app's running indicator grows into a bar (needs magnify)
+  BarOverFullscreen fullscreenBar = BarOverFullscreen::Apps;  // what the bottom edge brings up there
   bool startGlass = true;         // the same glass on the Start menu
   bool quickSettingsGlass = true; // and on Quick Settings (Win+A)
 

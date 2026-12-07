@@ -76,6 +76,7 @@ class GlassWindow {
   static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
   LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
   void BuildBackdrop();
+  void AllowBackdrop();
   void UpdateVisualSizes();
   void Draw();
   void ReadTheme();
@@ -110,6 +111,7 @@ class GlassWindow {
   int deviceToken_ = 0;
   HPOWERNOTIFY powerNotify_[2] = {};
   bool blurAvailable_ = true;
+  bool backdropAllowed_ = false;  // DWMWA_USE_HOSTBACKDROPBRUSH is set
   GlassSettings glass_;
 
   wuc::Desktop::DesktopWindowTarget target_{nullptr};
