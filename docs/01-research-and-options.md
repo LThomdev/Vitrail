@@ -387,7 +387,8 @@ process list is only queried while its panel is open.
 1. Goal 1: glass pills on the taskbar (DLL, reapply after explorer restart, full restore on quit).
 2. Goal 2: system monitor pill and panel.
 3. Goal 3: media widget and volume mixer.
-4. Goal 4: clipboard history (capped image cache in RAM, older items on disk) and notepad.
+4. Goal 4: clipboard history (done: every image on disk, only thumbnails in RAM while the panel is
+   open) and notepad.
 5. Goal 5: Start menu and flyout glass.
 
 ## Sources

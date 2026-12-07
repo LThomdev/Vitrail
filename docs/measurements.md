@@ -1,4 +1,4 @@
-﻿# Measurements
+# Measurements
 
 Private working set in MB. CPU is the average over the window, as a percentage of all logical processors.
 Explorer and dwm deltas compare with a baseline taken while Vitrail was not running, so they are approximate.
@@ -160,3 +160,20 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
   - Budget: Vitrail about 30 MB, Explorer's styling DLL about 25 MB (earlier rows), Start and Quick
     Settings about 2.5 MB: about 58 MB of 80 MB, PASS. The DLL does nothing until a panel opens or
     the settings change.
+- **Milestone 4a, clipboard history, measured 2026-12-07 14:0x**. Private working set of
+  Vitrail.exe, sampled every 3 ms for the peaks.
+  - Started with an empty history: 29.6 MB, inside its usual 20 to 32 MB range. After 40 texts of 900
+    characters: 29.6 MB.
+  - Storing a 3840 x 2160 image: peak 31.6 MB, back to 29.6 MB afterwards, three times in a row. The
+    same when the copying app offers only raw pixels (`CF_DIB`): peak 31.3 MB. Windows' commit counter
+    agrees: its peak rose 1.6 MB over three such images. The uncompressed bitmap (32 MB) is held by GDI
+    outside the process for that moment and encoded in strips of 64 lines.
+  - Panel open with three images and 41 texts: 34.6 MB; closed again: 33.7 MB. What stays is like the
+    other panels' (the graphics driver's memory for a larger window).
+  - Idle CPU over 30 s: 0.026%, the monitor pill's once-a-second sample. The clipboard adds no timer.
+  - Budget: Vitrail about 34 MB, plus about 25 MB in Explorer and 2.5 MB in Start and Quick Settings
+    from earlier rows (those DLLs' code didn't change, and they were not measured again, nor was dwm):
+    about 61 MB of 80 MB, PASS.
+  - Other programs' copies: with Vitrail running, 120 plain copies 151 and 230 ms apart never found the
+    clipboard busy. At 20 ms apart it was busy 8 times of 60 (5 without Vitrail), held by Explorer and
+    Parsec each time.

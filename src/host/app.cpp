@@ -9,6 +9,7 @@
 #include "../shared/glass_settings.h"
 #include "../shared/log.h"
 #include "../shared/paths.h"
+#include "clipboard/clip_widget.h"
 #include "flyouts.h"
 #include "icon.h"
 #include "media/media_widget.h"
@@ -135,6 +136,7 @@ class App {
   void OnSettingsFileChanged();
   void UpdateMonitor();
   void UpdateMedia();
+  void UpdateClipboard();
   void PositionWidgets();
   void OpenSettingsWindow();
   void CloseSettingsWindow();
@@ -144,6 +146,7 @@ class App {
   std::unique_ptr<ui::TaskbarTracker> tracker_;  // shared by the widgets (one per process)
   std::unique_ptr<monitor::MonitorWidget> monitor_;
   std::unique_ptr<media::MediaWidget> media_;
+  std::unique_ptr<clipboard::ClipWidget> clipboard_;
   int widgetsEdge_ = -1;  // where the Widgets pill ends (from VitrailTap.dll), -1 = not known
   FILETIME settingsWriteTime_{};
   bool shellApplied_ = false;  // the DLL confirmed it is running in the current explorer.exe
@@ -207,9 +210,11 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   // Widgets are Vitrail's own windows, so they run in safe mode too.
   monitor::MonitorSettings::WriteDefaultsIfMissing();
   media::MediaSettings::WriteDefaultsIfMissing();
+  clipboard::ClipboardSettings::WriteDefaultsIfMissing();
   tracker_ = std::make_unique<ui::TaskbarTracker>([this] { PositionWidgets(); });
   UpdateMonitor();
   UpdateMedia();
+  UpdateClipboard();
 
   std::wstring startupNote;
   if (safe_ && safeReason_ != SafeReason::Setting) {
@@ -221,6 +226,12 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
     if (!startupNote.empty()) startupNote += L"\n";
     startupNote += L"The kill switch hotkey " + HotkeyText(settings_.killModifiers, settings_.killKey) +
                    L" is used by another app. Use the tray menu instead.";
+  }
+  if (clipboard_ && !clipboard_->HotkeyOk()) {
+    const auto clip = clipboard::ClipboardSettings::Load();
+    if (!startupNote.empty()) startupNote += L"\n";
+    startupNote += L"The clipboard hotkey " + HotkeyText(clip.hotkeyModifiers, clip.hotkeyKey) +
+                   L" is used by another app. Choose another in settings.ini.";
   }
   if (!startupNote.empty()) Notify(L"Vitrail", startupNote.c_str());
 
@@ -255,6 +266,7 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   }
   if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
 
+  clipboard_.reset();
   media_.reset();
   monitor_.reset();
   tracker_.reset();
@@ -313,6 +325,14 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
         case RemoteCommand::SettingsChanged:
           KillTimer(hwnd_, kSettingsTimer);
           OnSettingsFileChanged();
+          break;
+        case RemoteCommand::ClearClipboard:
+          if (clipboard_) {
+            clipboard_->ClearAll();
+          } else {
+            clipboard::ClipStore::DeleteAll();
+            Log(L"Clipboard: the whole history deleted.");
+          }
           break;
         case RemoteCommand::Quit:
           Log(L"Quit requested from the command line.");
@@ -387,6 +407,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
           if (styler_ && !safe_) styler_->Reload();
           UpdateMonitor();
           UpdateMedia();
+          UpdateClipboard();
         }
       }
       return 0;
@@ -449,7 +470,10 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
 
     case WM_ENDSESSION:
-      if (wp) Log(L"Windows session is ending.");
+      if (wp) {
+        Log(L"Windows session is ending.");
+        clipboard_.reset();  // saves the history: Windows ends the process without the normal exit
+      }
       return 0;
 
     case WM_DESTROY:
@@ -587,6 +611,7 @@ void App::OnSettingsFileChanged() {
   if (flyouts_ && !safe_) flyouts_->Apply();
   UpdateMonitor();
   UpdateMedia();
+  UpdateClipboard();
   const Settings fresh = Settings::Load();
   if (fresh.startWithWindows != settings_.startWithWindows) ApplyStartWithWindows(fresh.startWithWindows);
   settings_.startWithWindows = fresh.startWithWindows;
@@ -656,12 +681,31 @@ void App::UpdateMedia() {
   PositionWidgets();
 }
 
-// The monitor pill first: the media pill keeps clear of it.
+void App::UpdateClipboard() {
+  const auto settings = clipboard::ClipboardSettings::Load();
+  if (!settings.enabled) {
+    if (clipboard_) Log(L"Clipboard history turned off in settings.ini.");
+    clipboard_.reset();
+  } else if (clipboard_) {
+    clipboard_->ApplySettings(settings, GlassSettings::Load());
+  } else {
+    clipboard_ = std::make_unique<clipboard::ClipWidget>(settings, GlassSettings::Load(), *tracker_);
+    if (!clipboard_->Ok()) clipboard_.reset();
+  }
+  PositionWidgets();
+}
+
+// The monitor pill first, then the clipboard pill on its left. The media pill keeps clear of both: it
+// only ever sits further left, so the leftmost of the two is enough.
 void App::PositionWidgets() {
   if (monitor_) monitor_->Position();
-  RECT monitorPill{};
-  const bool shown = monitor_ && monitor_->PillRect(monitorPill);
-  if (media_) media_->Position(shown ? &monitorPill : nullptr);
+  RECT monitorPill{}, clipPill{};
+  const bool monitorShown = monitor_ && monitor_->PillRect(monitorPill);
+  if (clipboard_) clipboard_->Position(monitorShown ? &monitorPill : nullptr);
+  const bool clipShown = clipboard_ && clipboard_->PillRect(clipPill);
+  const RECT* neighbor = monitorShown ? &monitorPill : nullptr;
+  if (clipShown && (!neighbor || clipPill.left < neighbor->left)) neighbor = &clipPill;
+  if (media_) media_->Position(neighbor);
 }
 
 void App::OnShellDone(HRESULT hr) {

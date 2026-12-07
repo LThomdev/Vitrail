@@ -36,6 +36,7 @@ enum class RemoteCommand : WPARAM {
   DumpTree = 6,        // write the taskbar's visual tree to tap-tree.txt (Vitrail.exe --dump-tree)
   RestartExplorer = 7, // restart Explorer and restyle it (Vitrail.exe --restart-explorer)
   SettingsChanged = 8, // the settings window saved settings.ini: apply now, without waiting
+  ClearClipboard = 9,  // the settings window: delete the whole clipboard history
 };
 
 }  // namespace vitrail

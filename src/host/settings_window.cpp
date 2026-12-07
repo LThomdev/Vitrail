@@ -31,6 +31,7 @@
 #include "../shared/log.h"
 #include "../shared/paths.h"
 #include "icon.h"
+#include "clipboard/clipboard_settings.h"
 #include "monitor/monitor_settings.h"
 #include "settings.h"
 
@@ -196,7 +197,7 @@ std::wstring PageXaml() {
                  ToggleXaml(L"PillAppsToggle")),
              Row(nullptr, L"Widgets button as a pill", nullptr, ToggleXaml(L"PillWidgetsToggle")),
              Row(nullptr, L"Tray and clock as a pill", nullptr, ToggleXaml(L"PillTrayToggle")),
-             Row(nullptr, L"System monitor as a pill", nullptr, ToggleXaml(L"PillMonitorToggle")),
+             Row(nullptr, L"System monitor and clipboard as pills", nullptr, ToggleXaml(L"PillMonitorToggle")),
              Row(nullptr, L"Media as a pill", nullptr, ToggleXaml(L"PillMediaToggle")),
              Row(L"Corner", L"Corner radius", L"For the parts that aren't pills, and the panels.",
                  SliderXaml(L"Corner", 0, 32)),
@@ -241,6 +242,21 @@ std::wstring PageXaml() {
                  L"Cover art, playback controls and the volume mixer, next to the Widgets button while an app plays.",
                  ToggleXaml(L"MediaToggle"))});
 
+  x += Card(L"Clipboard history",
+            {Row(nullptr, L"Keep a history", L"Text and images you copy, stored encrypted on this PC. Open it with Win+Alt+V.",
+                 ToggleXaml(L"ClipToggle")),
+             Row(nullptr, L"Show the clipboard button", L"On the taskbar, next to the monitor pill.",
+                 ToggleXaml(L"ClipPillToggle")),
+             Row(nullptr, L"Keep images", nullptr, ToggleXaml(L"ClipImagesToggle")),
+             Row(nullptr, L"Paste when you choose an item", L"Off: it is only copied.", ToggleXaml(L"ClipPasteToggle")),
+             Row(nullptr, L"Keep", L"Older items are deleted. Pinned items always stay.",
+                 ComboXaml(L"ClipItemsBox", {L"The last 50 items", L"The last 100 items", L"The last 200 items",
+                                             L"The last 500 items"})),
+             Row(nullptr, L"For", nullptr,
+                 ComboXaml(L"ClipDaysBox", {L"1 day", L"7 days", L"30 days", L"90 days", L"As long as they fit"})),
+             Row(nullptr, L"Delete the history", L"Everything, pinned items too. This can't be undone.",
+                 LR"(<Button x:Name="ClipClear" Content="Delete"/>)")});
+
   x += Card(L"Startup",
             {Row(nullptr, L"Start with Windows", L"Starts Vitrail when you sign in.", ToggleXaml(L"StartWithWindowsToggle")),
              Row(nullptr, L"Start in the tray", L"Off: this window opens whenever Vitrail starts.",
@@ -261,11 +277,22 @@ std::wstring PageXaml() {
 
 // ---------------------------------------------------------------------------------------------------
 
+constexpr int kClipItems[] = {50, 100, 200, 500};
+constexpr int kClipDays[] = {1, 7, 30, 90, 0};
+
+// The position of `value` in `choices`, or -1 (nothing selected) for a value set by hand in settings.ini.
+template <size_t N>
+int ChoiceOf(const int (&choices)[N], int value) {
+  const auto it = std::find(std::begin(choices), std::end(choices), value);
+  return it == std::end(choices) ? -1 : static_cast<int>(it - std::begin(choices));
+}
+
 struct Other {  // the settings outside [Glass] that the window edits
   bool monitorOn = true;
   int monitorPos = 0;  // 0 automatic, 1 right, 2 left
   bool monitorFolded = false;
   bool mediaOn = true;
+  clipboard::ClipboardSettings clip;
   bool startWithWindows = true;
   bool startInTray = true;
   bool operator==(const Other&) const = default;
@@ -279,6 +306,7 @@ struct Other {  // the settings outside [Glass] that the window edits
                                                                                   : 0;
     o.monitorFolded = monitor.folded;
     o.mediaOn = GetPrivateProfileIntW(L"Media", L"Enabled", 1, DataFile(L"settings.ini").c_str()) != 0;
+    o.clip = clipboard::ClipboardSettings::Load();
     const auto general = Settings::Load();
     o.startWithWindows = general.startWithWindows;
     o.startInTray = general.startInTray;
@@ -295,6 +323,15 @@ struct Other {  // the settings outside [Glass] that the window edits
     }
     if (monitorFolded != before.monitorFolded) put(L"Monitor", L"Folded", monitorFolded ? L"1" : L"0");
     if (mediaOn != before.mediaOn) put(L"Media", L"Enabled", mediaOn ? L"1" : L"0");
+    auto putClip = [&](const wchar_t* key, int value, int old) {
+      if (value != old) put(L"Clipboard", key, std::to_wstring(value).c_str());
+    };
+    putClip(L"Enabled", clip.enabled, before.clip.enabled);
+    putClip(L"Pill", clip.pill, before.clip.pill);
+    putClip(L"Images", clip.images, before.clip.images);
+    putClip(L"PasteOnClick", clip.pasteOnClick, before.clip.pasteOnClick);
+    putClip(L"MaxItems", clip.maxItems, before.clip.maxItems);
+    putClip(L"KeepDays", clip.keepDays, before.clip.keepDays);
     if (startWithWindows != before.startWithWindows) put(L"General", L"StartWithWindows", startWithWindows ? L"1" : L"0");
     if (startInTray != before.startInTray) put(L"General", L"StartInTray", startInTray ? L"1" : L"0");
   }
@@ -674,6 +711,35 @@ void SettingsWindow::Wire() {
   });
   WireToggle(L"MonitorFoldedToggle", [this](bool on) { other_.monitorFolded = on; });
   WireToggle(L"MediaToggle", [this](bool on) { other_.mediaOn = on; });
+  WireToggle(L"ClipToggle", [this](bool on) { other_.clip.enabled = on; });
+  WireToggle(L"ClipPillToggle", [this](bool on) { other_.clip.pill = on; });
+  WireToggle(L"ClipImagesToggle", [this](bool on) { other_.clip.images = on; });
+  WireToggle(L"ClipPasteToggle", [this](bool on) { other_.clip.pasteOnClick = on; });
+  Find<wuxc::ComboBox>(L"ClipItemsBox").SelectionChanged([this](const auto& sender, const auto&) {
+    const int i = sender.template as<wuxc::ComboBox>().SelectedIndex();
+    if (loading_ || i < 0) return;
+    other_.clip.maxItems = kClipItems[i];
+    Changed();
+  });
+  Find<wuxc::ComboBox>(L"ClipDaysBox").SelectionChanged([this](const auto& sender, const auto&) {
+    const int i = sender.template as<wuxc::ComboBox>().SelectedIndex();
+    if (loading_ || i < 0) return;
+    other_.clip.keepDays = kClipDays[i];
+    Changed();
+  });
+  // Two clicks: the first one asks.
+  auto clear = Find<wuxc::Button>(L"ClipClear");
+  clear.Click([this, clear, asked = false](const auto&, const auto&) mutable {
+    asked = !asked;
+    clear.Content(winrt::box_value(asked ? L"Delete everything?" : L"Delete"));
+    if (asked) return;
+    if (HWND host = FindWindowW(kMainWindowClass, nullptr)) {
+      PostMessageW(host, WM_VITRAIL_COMMAND, static_cast<WPARAM>(RemoteCommand::ClearClipboard), 0);
+      SetStatus(L"Clipboard history deleted.");
+    } else {
+      SetStatus(L"Vitrail isn't running, so nothing was deleted.");
+    }
+  });
   WireToggle(L"StartWithWindowsToggle", [this](bool on) { other_.startWithWindows = on; });
   WireToggle(L"StartInTrayToggle", [this](bool on) { other_.startInTray = on; });
 
@@ -724,6 +790,7 @@ void SettingsWindow::Wire() {
     other_.monitorPos = defaults.monitorPos;  // startup choices stay as they are
     other_.monitorFolded = defaults.monitorFolded;
     other_.mediaOn = defaults.mediaOn;
+    other_.clip = defaults.clip;
     ShowValues();
     Changed();
     SetStatus(L"Back to the defaults. Undo changes restores yours.");
@@ -792,6 +859,12 @@ void SettingsWindow::ShowValues() {
   Find<wuxc::ComboBox>(L"MonitorPosBox").SelectedIndex(other_.monitorPos);
   Find<wuxc::ToggleSwitch>(L"MonitorFoldedToggle").IsOn(other_.monitorFolded);
   Find<wuxc::ToggleSwitch>(L"MediaToggle").IsOn(other_.mediaOn);
+  Find<wuxc::ToggleSwitch>(L"ClipToggle").IsOn(other_.clip.enabled);
+  Find<wuxc::ToggleSwitch>(L"ClipPillToggle").IsOn(other_.clip.pill);
+  Find<wuxc::ToggleSwitch>(L"ClipImagesToggle").IsOn(other_.clip.images);
+  Find<wuxc::ToggleSwitch>(L"ClipPasteToggle").IsOn(other_.clip.pasteOnClick);
+  Find<wuxc::ComboBox>(L"ClipItemsBox").SelectedIndex(ChoiceOf(kClipItems, other_.clip.maxItems));
+  Find<wuxc::ComboBox>(L"ClipDaysBox").SelectedIndex(ChoiceOf(kClipDays, other_.clip.keepDays));
   Find<wuxc::ToggleSwitch>(L"StartWithWindowsToggle").IsOn(other_.startWithWindows);
   Find<wuxc::ToggleSwitch>(L"StartInTrayToggle").IsOn(other_.startInTray);
   loading_ = false;
@@ -822,6 +895,9 @@ void SettingsWindow::Refresh() {
   show(L"OutlineColorRow", glass_.outlineWidth > 0);
   Find<wuxc::ComboBox>(L"MonitorPosBox").IsEnabled(other_.monitorOn);
   Find<wuxc::ToggleSwitch>(L"MonitorFoldedToggle").IsEnabled(other_.monitorOn);
+  for (const wchar_t* name : {L"ClipPillToggle", L"ClipImagesToggle", L"ClipPasteToggle", L"ClipItemsBox", L"ClipDaysBox"}) {
+    Find<wuxc::Control>(name).IsEnabled(other_.clip.enabled);
+  }
 
   value(L"BlurAmountValue", px(glass_.blurAmount));
   value(L"TintOpacityValue", pct(AlphaPercent(glass_.tintDark)));

@@ -16,7 +16,8 @@ Memory and CPU results per milestone are in [docs/measurements.md](docs/measurem
 | 2 | System monitor pill | done |
 | 3 | Media widget and volume mixer | done |
 | 5 | Start menu and Quick Settings glass (done before 4) | done |
-| 4 | Clipboard history and notepad | next |
+| 4a | Clipboard history | done |
+| 4b | Notepad | next |
 
 ## Build
 
@@ -55,7 +56,7 @@ settings.ini). Either way they apply as soon as the file is saved:
 | `LightTint`, `TintLight` | `1` and a colour: a different tint while Windows is in light mode |
 | `RimLight`, `RimColor` | strength (0–100) and colour of the light along the top edge |
 | `OutlineWidth`, `OutlineColor` | an outline round each pill, 0–4 px (0 = none) |
-| `PillApps`, `PillWidgets`, `PillTray`, `PillMonitor`, `PillMedia` | `1` = that part is a pill (fully rounded ends), `0` = corners of `CornerRadius`. Apps = the app buttons with Start, Widgets = the weather button, Tray = tray and clock, Monitor and Media = Vitrail's own pills |
+| `PillApps`, `PillWidgets`, `PillTray`, `PillMonitor`, `PillMedia` | `1` = that part is a pill (fully rounded ends), `0` = corners of `CornerRadius`. Apps = the app buttons with Start, Widgets = the weather button, Tray = tray and clock, Monitor and Media = Vitrail's own pills (the clipboard button follows Monitor) |
 | `CornerRadius` | 0–32 px, for the parts that aren't pills and for the panels |
 | `Inset`, `Padding`, `GroupGap` | gap above and below, space around the icons, gap that splits groups |
 | `Magnify`, `RoundHighlights`, `HoverHighlight`, `ActiveHighlight`, `HoverIndicator`, `HoverGlow` | the app button effects below |
@@ -147,8 +148,9 @@ once, and a preview at the top shows the glass over a colourful background.
   your own. "Save" stores the current look under a name in `%LOCALAPPDATA%\Vitrail\presets.ini`; your
   presets show with "(yours)" and can be deleted. A preset sets the glass, colours and shape only:
   magnify, the highlights and the monitor stay as they are.
-- **Glass, Colour, Shape, Taskbar icons, System monitor, Media:** every key in the table above, plus
-  the monitor's `Enabled`, `Position` and `Folded`, and `[Media] Enabled`. Colours open a picker with a spectrum, transparency and a hex box.
+- **Glass, Colour, Shape, Taskbar icons, System monitor, Media, Clipboard history:** every key in the
+  table above, plus the monitor's `Enabled`, `Position` and `Folded`, `[Media] Enabled`, and the
+  `[Clipboard]` keys except the hotkey. Colours open a picker with a spectrum, transparency and a hex box.
 - **Startup:** Start with Windows and Start in tray, both on by default (`[General] StartWithWindows`,
   `StartInTray`). Start with Windows adds a `Vitrail` value to
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` that points at the running `Vitrail.exe`;
@@ -235,6 +237,46 @@ Details:
 - `tools/media-test.html` plays three minutes of silence with a title, artist and cover, for testing
   without sound. Open it with `#second` for a second session.
 
+## Clipboard history
+
+Vitrail keeps the text and images you copy. Press **Win+Alt+V**, or click the clipboard button left of
+the monitor pill, to open the list: pinned items first, then recent ones, newest first.
+
+- **Click an item** (or pick it with the arrow keys and press Enter) to paste it into the window you were
+  in. It also becomes the current clipboard content. With `PasteOnClick=0` it is only copied.
+- **Type** to search. Search covers the first 1,024 characters of each text, not images.
+- **Pin** (the pin, or Ctrl+P) keeps an item until you remove it, up to 200 of them. **Remove** is the
+  bin, or Del. **Clear** deletes everything that isn't pinned; it asks first.
+- Esc clears the search, then closes the panel. A click elsewhere closes it too.
+
+What is kept:
+
+- Plain text up to about a million characters, and images up to 40 megapixels. Formatting (bold, links,
+  tables) isn't kept. Copied files aren't recorded. Copying the same thing again moves it to the top.
+- The last 200 unpinned items, for 30 days, and at most 200 MB of unpinned images. Older ones are
+  deleted at the next copy or when the panel opens.
+- **Not passwords from apps that mark them.** Anything marked with Windows' documented formats
+  (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0) or the older
+  `Clipboard Viewer Ignore` is skipped. A password copied from an app that doesn't mark it is recorded
+  like any other text.
+
+How it works:
+
+- Windows reports clipboard changes (`AddClipboardFormatListener`); nothing polls. Each copy is read on
+  a short-lived thread, so an app that is slow to hand over its data can't freeze Vitrail.
+- The history is in `%LOCALAPPDATA%\Vitrail\clipboard`, every file encrypted with AES-256-GCM. The key is
+  protected by Windows for your account (DPAPI): another user or another PC can't read a copy of the
+  folder, but programs running as you could. Nothing leaves the PC, and the log never contains content.
+- In memory there is only a short record per item. Images stay on disk; thumbnails are loaded while the
+  panel is open.
+- If the stored history can't be read, the folder is renamed to `clipboard-unreadable-…` and Vitrail
+  starts a new one.
+- Windows running as administrator don't accept the automatic paste from a normal program. The item is
+  on the clipboard, so press Ctrl+V there.
+- Settings are in `settings.ini` under `[Clipboard]`: `Enabled`, `Pill` (the button), `Images`,
+  `PasteOnClick`, `MaxItems` (10 to 500), `KeepDays` (0 = no limit), `HotkeyModifiers` and `HotkeyKey`.
+  Turning it off keeps what is stored; the settings window has a button that deletes everything.
+
 ## Start and Quick Settings glass
 
 The Start menu and Quick Settings (Win+A) get the same tint, rim light, outline and corner radius as
@@ -300,9 +342,15 @@ How it works:
 .\tools\test-buttons.ps1
 ```
 
+```powershell
+powershell -STA -ExecutionPolicy Bypass -File tools\test-m4.ps1
+```
+
 test-m1 uses the real taskbar and restarts Explorer up to 4 times. test-m2 moves the mouse, clicks
 the monitor pill, opens a full-screen window and restarts Explorer once, so leave the mouse alone
 while it runs. test-buttons moves the mouse over the app icons and toggles the button settings. Both leave Vitrail stopped and `settings.ini` as it was.
+test-m4 uses the clipboard, the keyboard and the mouse for about a minute. It moves your own history
+aside and puts it, the clipboard and `settings.ini` back.
 
 ```powershell
 .\tools\measure.ps1 -Baseline

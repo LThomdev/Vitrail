@@ -41,6 +41,13 @@ add_executable(vitrail WIN32
   src/host/settings_window.cpp
   src/host/shell.cpp
   src/host/vitrail.manifest
+  src/host/clipboard/clip_capture.cpp
+  src/host/clipboard/clip_panel.cpp
+  src/host/clipboard/clip_pill.cpp
+  src/host/clipboard/clip_store.cpp
+  src/host/clipboard/clip_widget.cpp
+  src/host/clipboard/clipboard_settings.cpp
+  src/host/clipboard/vault.cpp
   src/host/media/audio_mixer.cpp
   src/host/media/media_panel.cpp
   src/host/media/media_pill.cpp
@@ -62,7 +69,7 @@ set_target_properties(vitrail PROPERTIES OUTPUT_NAME Vitrail)
 target_include_directories(vitrail PRIVATE src/shared "${VITRAIL_SDK_INCLUDE}/cppwinrt")
 target_compile_options(vitrail PRIVATE /bigobj)
 target_link_libraries(vitrail PRIVATE user32 gdi32 shell32 ole32 advapi32 dwmapi d3d11 d2d1 dwrite dxgi
-  runtimeobject CoreMessaging psapi dxguid windowscodecs shcore version ${VITRAIL_MONITOR_LIBS})
+  runtimeobject CoreMessaging psapi dxguid windowscodecs shcore version bcrypt crypt32 ${VITRAIL_MONITOR_LIBS})
 
 # VitrailTap.dll: loaded into explorer.exe by XAML Diagnostics to restyle the taskbar.
 add_library(vitrail_tap SHARED
