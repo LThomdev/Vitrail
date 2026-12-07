@@ -20,7 +20,7 @@ class MonitorPill : public ui::GlassWindow {
 
   bool Create();
 
-  // Shows the figures of this sample. Redraws only if a displayed figure changed.
+  // Shows the figures of this sample. Redraws only if a figure in the current view changed.
   void SetSample(const Sample& sample);
   // What the pill shows. The owner then gives it the width that needs, which redraws it.
   void SetView(View view) { view_ = view; }
@@ -42,6 +42,7 @@ class MonitorPill : public ui::GlassWindow {
   void MeasureLayout();
   bool OnArrow(LPARAM lp) const;
   bool Folded() const { return view_ == View::Folded; }
+  bool InView(size_t value) const;
   float ColumnGap() const;
   float RateWidth() const { return view_ == View::Compact ? shortRateWidth_ : rateWidth_; }
   void SetArrowHover(bool on);

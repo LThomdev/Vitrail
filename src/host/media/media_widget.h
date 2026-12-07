@@ -52,6 +52,7 @@ class MediaWidget {
   int widgetsEdge_ = -1;
   RECT neighbor_{};
   bool hasNeighbor_ = false;
+  bool present_ = false;  // as of the last OnChanged
   ULONGLONG panelClosedAt_ = 0;
   bool loggedNoRoom_ = false;
 };

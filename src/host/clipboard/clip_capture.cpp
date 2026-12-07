@@ -256,7 +256,6 @@ void Capture::Start(std::shared_ptr<const Vault> vault, bool images) {
     again_ = true;
     return;
   }
-  running_ = true;
   std::thread([shared = shared_, vault = vault_, images, notify = notify_, message = message_] {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     Captured result;
@@ -272,6 +271,7 @@ void Capture::Start(std::shared_ptr<const Vault> vault, bool images) {
     }
     PostMessageW(notify, message, 0, 0);
   }).detach();
+  running_ = true;  // only now: if there was no thread to be had, the next copy tries again
 }
 
 std::optional<Captured> Capture::Take() {

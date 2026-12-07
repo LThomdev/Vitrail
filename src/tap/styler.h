@@ -52,6 +52,7 @@ class TaskbarStyler {
   };
 
   bool FindParts();
+  void FindTray();
   void HideBackground(const wuxs::Shape& shape, double& original, int64_t& token);
   void BuildBrushes();
   Pill MakePill();

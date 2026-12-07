@@ -32,7 +32,8 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-This builds `build\Release\Vitrail.exe` and `build\Release\VitrailTap.dll` (keep them together).
+This builds `build\Release\Vitrail.exe`, which works on its own. It carries `VitrailTap.dll` and
+`VitrailShell.dll` inside it and writes them to `%LOCALAPPDATA%\Vitrail\tap` when it needs them.
 
 ## How the taskbar glass works
 
@@ -217,7 +218,8 @@ closes the panel.
   - Memory: `GlobalMemoryStatusEx`.
   - GPU: the busiest engine of the busiest GPU, from the kernel display driver's running-time
     statistics (`D3DKMTQueryStatistics`). This is how Task Manager picks its GPU number.
-  - Network: all physical adapters that are up (`GetIfTable2`).
+  - Network: all physical adapters that are up (`GetIfEntry2`; the list of adapters is read again when
+    Windows reports a change, and once a minute).
   - Disk: active time of the busiest physical disk (`IOCTL_DISK_PERFORMANCE`).
 - The process list is only read while the panel is open, once a second, on a worker thread. Processes
   with the same name are added up (for example all `chrome.exe`). Memory is the private working set,

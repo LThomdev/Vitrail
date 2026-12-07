@@ -64,6 +64,7 @@ class TaskbarTracker {
   bool appBarRegistered_ = false;
   bool fullscreenApp_ = false;
   bool fullscreenHere_ = false;
+  bool reportedHere_ = false;  // FullscreenHere() as of the last Update
   int checks_ = 0;
   BarOverFullscreen raised_ = BarOverFullscreen::Off;
   TaskbarLayout layout_;

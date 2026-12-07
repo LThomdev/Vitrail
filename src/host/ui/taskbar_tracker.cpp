@@ -185,11 +185,14 @@ void TaskbarTracker::Update() {
     // Centered app buttons start well away from the left edge (the widgets button sits there).
     next.centered = next.startKnown && (next.start.left - next.taskbar.left) > (next.taskbar.right - next.taskbar.left) / 5;
   }
-  next.fullscreen = fullscreenApp_ && raised_ != BarOverFullscreen::Whole;
-  const bool changed = next.found != layout_.found || !SameRect(next.taskbar, layout_.taskbar) ||
+  // An app that is full screen on another display leaves this taskbar, and so the pills, alone.
+  const bool here = FullscreenHere();
+  next.fullscreen = here && raised_ != BarOverFullscreen::Whole;
+  const bool changed = next.found != layout_.found || here != reportedHere_ || !SameRect(next.taskbar, layout_.taskbar) ||
                        !SameRect(next.tray, layout_.tray) || !SameRect(next.start, layout_.start) ||
                        next.hidden != layout_.hidden || next.fullscreen != layout_.fullscreen;
   layout_ = next;
+  reportedHere_ = here;
   if (changed && onChange_) onChange_();
 }
 

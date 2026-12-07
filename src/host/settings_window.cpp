@@ -404,6 +404,42 @@ std::vector<Preset> BuiltInPresets() {
 
 std::wstring PresetsPath() { return DataFile(L"presets.ini"); }
 
+// Windows writes an ini file in the PC's old 8-bit code page unless it starts with a UTF-16 mark, and then
+// a preset name in another script turns into question marks. Gives the file that mark, keeping its content.
+void MakePresetsUnicode() {
+  const std::wstring path = PresetsPath();
+  std::string old;
+  HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  if (file != INVALID_HANDLE_VALUE) {
+    LARGE_INTEGER size{};
+    DWORD read = 0;
+    bool ok = GetFileSizeEx(file, &size) && size.QuadPart < 16 * 1024 * 1024;
+    if (ok) {
+      old.resize(static_cast<size_t>(size.QuadPart));
+      ok = ReadFile(file, old.data(), static_cast<DWORD>(old.size()), &read, nullptr) && read == old.size();
+    }
+    CloseHandle(file);
+    if (!ok || old.starts_with("\xFF\xFE")) return;
+  } else if (GetLastError() != ERROR_FILE_NOT_FOUND) {
+    return;
+  }
+  std::wstring text(1, L'\xFEFF');
+  if (!old.empty()) {
+    const int length = MultiByteToWideChar(CP_ACP, 0, old.data(), static_cast<int>(old.size()), nullptr, 0);
+    text.resize(1 + static_cast<size_t>(length));
+    MultiByteToWideChar(CP_ACP, 0, old.data(), static_cast<int>(old.size()), text.data() + 1, length);
+  }
+  // Under another name first, so a full disk can't cost anyone their presets.
+  const std::wstring temp = path + L".tmp";
+  file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return;
+  const DWORD bytes = static_cast<DWORD>(text.size() * sizeof(wchar_t));
+  DWORD written = 0;
+  const bool ok = WriteFile(file, text.data(), bytes, &written, nullptr) && written == bytes;
+  CloseHandle(file);
+  if (!ok || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(temp.c_str());
+}
+
 std::vector<std::wstring> OwnPresetNames() {
   std::vector<wchar_t> buf(32768);
   const DWORD n = GetPrivateProfileSectionNamesW(buf.data(), static_cast<DWORD>(buf.size()), PresetsPath().c_str());
@@ -775,6 +811,7 @@ void SettingsWindow::Wire() {
     const std::wstring name = CleanName(std::wstring(box.Text()));
     if (name.empty()) return;
     const std::wstring path = PresetsPath();
+    MakePresetsUnicode();
     WritePrivateProfileStringW(name.c_str(), nullptr, nullptr, path.c_str());  // replace, not merge
     glass_.SaveTo(path, name.c_str(), nullptr, true);
     box.Text(L"");

@@ -154,7 +154,6 @@ void ClipPanel::Open(int x, int y, int width, int height) {
   hover_ = pressed_ = {};
   confirmClear_ = false;
   scroll_ = 0;
-  Layout();
   SetBounds(x, y, width, height);
   Invalidate();
   Show(true, true);
@@ -243,8 +242,12 @@ D2D1_RECT_F ClipPanel::ClearRect() const {
   return D2D1::RectF(kWidth - kPad - width, 11, kWidth - kPad, 37);
 }
 
+bool ClipPanel::CanClear() const {
+  return store_ && std::any_of(store_->Items().begin(), store_->Items().end(), [](const Clip& c) { return !c.pinned; });
+}
+
 ClipPanel::Target ClipPanel::HitTest(float x, float y) const {
-  if (media::Inside(ClearRect(), x, y)) return {Part::Clear, 0};
+  if (media::Inside(ClearRect(), x, y) && CanClear()) return {Part::Clear, 0};
   if (y < kListTop || y >= kListTop + ListHeight() || x < kPad || x >= kWidth - kPad) return {};
   for (const auto& row : rows_) {
     const float top = kListTop - scroll_ + row.top;
@@ -308,9 +311,7 @@ void ClipPanel::DrawContent(ID2D1DeviceContext* dc, float w, float h) {
   dc->CreateSolidColorBrush(TextPrimary(), brush.put());
   ui::DrawTextIn(dc, title_.get(), L"Clipboard", kPad + 4, 12, 160, 24, brush.get());
 
-  const bool anyUnpinned =
-      store_ && std::any_of(store_->Items().begin(), store_->Items().end(), [](const Clip& c) { return !c.pinned; });
-  if (anyUnpinned) {
+  if (CanClear()) {
     const D2D1_RECT_F r = ClearRect();
     const bool hot = hover_.part == Part::Clear;
     brush->SetColor(TextPrimary(confirmClear_ ? (hot ? 0.24f : 0.18f) : (hot ? 0.14f : 0.07f)));

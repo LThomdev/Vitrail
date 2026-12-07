@@ -2,6 +2,7 @@
 
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "../shared/glass_settings.h"
 #include "../shared/log.h"
 #include "../shared/protocol.h"
+#include "embedded.h"
 
 namespace vitrail {
 namespace {
@@ -16,6 +18,7 @@ namespace {
 constexpr ULONGLONG kCrashWindowMs = 5 * 60 * 1000;
 constexpr ULONGLONG kExplorerRestartMs = 20 * 1000;  // exits this close to an Explorer restart don't count
 constexpr UINT kRetryDelayMs = 10000;
+constexpr UINT kSlowRetryDelayMs = 60000;  // after kMaxRetries, while the process isn't there at all
 constexpr int kMaxRetries = 6;
 
 DWORD FindProcess(const wchar_t* exe) {
@@ -62,7 +65,6 @@ struct LoadJob {
   HWND notify;
   size_t part;
   DWORD pid;
-  std::wstring dll;
 };
 
 // Helper thread: hooks the target's GUI threads, which makes Windows load the DLL into it, and waits
@@ -71,10 +73,11 @@ DWORD WINAPI LoadThread(LPVOID param) {
   std::unique_ptr<LoadJob> job(static_cast<LoadJob*>(param));
   bool reported = false;
   // Mapped only to point the hook at; its code runs in the target, never here.
-  HMODULE dll = LoadLibraryExW(job->dll.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+  const std::wstring path = ExtractDll(EmbeddedDll::Shell);
+  HMODULE dll = path.empty() ? nullptr : LoadLibraryExW(path.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
   const auto proc = dll ? reinterpret_cast<HOOKPROC>(GetProcAddress(dll, kShellHookExport)) : nullptr;
   if (!proc) {
-    Log(L"Could not open %s (%lu).", job->dll.c_str(), GetLastError());
+    if (!path.empty()) Log(L"Could not open %s (%lu).", path.c_str(), GetLastError());
   } else {
     std::vector<HHOOK> hooks;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
@@ -106,13 +109,6 @@ DWORD WINAPI LoadThread(LPVOID param) {
   return 0;
 }
 
-std::wstring ShellDllPath() {
-  wchar_t exe[MAX_PATH] = {};
-  GetModuleFileNameW(nullptr, exe, MAX_PATH);
-  std::wstring path = exe;
-  return path.substr(0, path.find_last_of(L'\\') + 1) + L"VitrailShell.dll";
-}
-
 }  // namespace
 
 FlyoutStyler::FlyoutStyler(HWND notify, UINT_PTR timerId) : notify_(notify), timerId_(timerId) {
@@ -128,20 +124,27 @@ FlyoutStyler::~FlyoutStyler() {
   for (auto& target : targets_) StopWatching(target);
 }
 
-void FlyoutStyler::Apply() {
-  const auto glass = GlassSettings::Load();
+void FlyoutStyler::Apply(const GlassSettings& glass) {
   targets_[0].wanted = glass.startGlass;
   targets_[1].wanted = glass.quickSettingsGlass;
-  bool retry = false;
+  UINT retry = 0;  // ms, 0 = no need
   for (size_t i = 0; i < targets_.size(); ++i) {
     Target& t = targets_[i];
     const bool want = t.wanted && !t.guardOff;
     const DWORD pid = FindProcess(t.exe);
     if (!pid) {
-      retry = retry || (want && t.retries < kMaxRetries);
+      // Usually Windows is just starting it. If it stays away, look only now and then.
+      if (want) {
+        const UINT delay = t.retries < kMaxRetries ? kRetryDelayMs : kSlowRetryDelayMs;
+        t.retries = std::min(t.retries + 1, kMaxRetries);
+        retry = retry ? std::min(retry, delay) : delay;
+      }
       continue;
     }
-    if (pid != t.pid) Watch(i, pid);
+    if (pid != t.pid) {
+      Watch(i, pid);
+      t.retries = 0;
+    }
     if (!ShellWindows(pid).empty()) {
       const bool answered = SendAll(pid, want ? WM_TAP_ATTACH : WM_TAP_DETACH, GetCurrentProcessId(), 2000);
       if (want && !t.styled) Log(L"Glass on %s%s.", t.name, answered ? L"" : L" (it did not answer)");
@@ -151,7 +154,7 @@ void FlyoutStyler::Apply() {
     }
     if (!want || t.loading) continue;
     t.loading = true;
-    auto* job = new LoadJob{notify_, i, pid, ShellDllPath()};
+    auto* job = new LoadJob{notify_, i, pid};
     if (HANDLE thread = CreateThread(nullptr, 0, LoadThread, job, 0, nullptr)) {
       CloseHandle(thread);
     } else {
@@ -159,15 +162,16 @@ void FlyoutStyler::Apply() {
       t.loading = false;
     }
   }
-  if (retry) SetTimer(notify_, timerId_, kRetryDelayMs, nullptr);
+  if (retry) SetTimer(notify_, timerId_, retry, nullptr);
 }
 
-void FlyoutStyler::OnLoaded(WPARAM part, LPARAM reported) {
+void FlyoutStyler::OnLoaded(WPARAM part, LPARAM reported, bool attach) {
   if (part >= targets_.size()) return;
   Target& t = targets_[part];
   t.loading = false;
+  if (!attach) return;  // a DLL that was never attached changes nothing
   if (reported) {
-    Apply();  // finds its control windows now and attaches
+    Apply(GlassSettings::Load());  // finds its control windows now and attaches
     return;
   }
   // Its XAML may not exist yet (the process just started): try again a little later.
@@ -182,7 +186,7 @@ void FlyoutStyler::OnLoaded(WPARAM part, LPARAM reported) {
 
 void FlyoutStyler::OnTimer() {
   KillTimer(notify_, timerId_);
-  Apply();
+  Apply(GlassSettings::Load());
 }
 
 bool FlyoutStyler::Restore(DWORD timeoutMs) {

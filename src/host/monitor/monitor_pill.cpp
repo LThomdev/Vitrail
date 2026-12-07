@@ -68,9 +68,19 @@ void MonitorPill::SetSample(const Sample& s) {
                                 FormatPercent(s.gpu),       FormatPercent(s.disk),
                                 FormatRate(s.netDown),      FormatRate(s.netUp),
                                 FormatRateShort(s.netDown), FormatRateShort(s.netUp)};
-  if (std::equal(std::begin(next), std::end(next), std::begin(values_))) return;
-  std::copy(std::begin(next), std::end(next), std::begin(values_));
-  if (IsShown()) Invalidate();
+  bool changed = false;
+  for (size_t i = 0; i < std::size(values_); ++i) {
+    if (next[i] == values_[i]) continue;
+    values_[i] = next[i];
+    changed = changed || InView(i);
+  }
+  if (changed && IsShown()) Invalidate();
+}
+
+bool MonitorPill::InView(size_t value) const {
+  if (value < 2) return true;  // CPU and RAM
+  if (value < 4) return !Folded();
+  return view_ == (value < 6 ? View::Full : View::Compact);
 }
 
 void MonitorPill::DrawContent(ID2D1DeviceContext* dc, float widthDip, float heightDip) {
@@ -168,9 +178,9 @@ LRESULT MonitorPill::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
       if (onRightClick) onRightClick();
       return 0;
   }
-  if (msg >= WM_APP && onOtherMessage) {
+  if ((msg >= WM_APP || msg == WM_DEVICECHANGE) && onOtherMessage) {
     onOtherMessage(msg, wp, lp);
-    return 0;
+    return msg == WM_DEVICECHANGE ? TRUE : 0;
   }
   return GlassWindow::OnMessage(msg, wp, lp);
 }

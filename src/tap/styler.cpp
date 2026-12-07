@@ -72,7 +72,14 @@ bool TaskbarStyler::FindParts() {
   backgroundGrid_ = wuxm::VisualTreeHelper::GetParent(fill_).try_as<wuxc::Grid>();
   if (!backgroundGrid_) return false;
 
-  // The tray sits next to the frame under the same root (it is absent on secondary taskbars).
+  FindTray();
+  return true;
+}
+
+// The tray sits next to the frame under the same root (it is absent on secondary taskbars).
+void TaskbarStyler::FindTray() {
+  const auto frame = frame_.get();
+  if (!frame) return;
   wux::DependencyObject node = frame;
   while (const auto parent = wuxm::VisualTreeHelper::GetParent(node)) node = parent;
   root_ = node.try_as<wux::FrameworkElement>();
@@ -80,7 +87,6 @@ bool TaskbarStyler::FindParts() {
   if (const auto tray = FindByClass(node, L"SystemTray.SystemTrayFrame", 8)) {
     trayPanel_ = FindByName(tray, L"SystemTrayFrameGrid", 3).try_as<wuxc::Panel>();
   }
-  return true;
 }
 
 void TaskbarStyler::HideBackground(const wuxs::Shape& shape, double& original, int64_t& token) {
@@ -315,7 +321,12 @@ std::vector<wf::Rect> TaskbarStyler::ComputePillRects() const {
 }
 
 bool TaskbarStyler::Apply(const GlassSettings& settings) {
-  if (!backgroundGrid_ && !FindParts()) return false;
+  if (!backgroundGrid_) {
+    if (!FindParts()) return false;
+  } else if (!trayPanel_) {
+    FindTray();  // it can come after the taskbar
+    if (trayPanel_ && applied_) Log(L"The taskbar's tray is there now.");
+  }
   settings_ = settings;
   reportedEdge_ = -2;  // tell a newly attached host where the Widgets pill ends
 

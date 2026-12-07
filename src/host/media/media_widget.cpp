@@ -95,7 +95,10 @@ void MediaWidget::OnChanged() {
   if (!sessions_) return;
   pill_.SetState(&sessions_->State());
   panel_.SetState(&sessions_->State());
-  if (!sessions_->State().present) panel_.Close();
+  const bool present = sessions_->State().present;
+  if (present == present_) return;  // the pill's size and place don't depend on what is playing
+  present_ = present;
+  if (!present) panel_.Close();
   Position(hasNeighbor_ ? &neighbor_ : nullptr);
   if (onLayout) onLayout();
 }
@@ -167,10 +170,12 @@ void MediaWidget::TogglePanel() {
   if (GetTickCount64() - panelClosedAt_ < 250) return;
   mixer_.Snapshot();
   PlacePanel();
+  if (!panel_.IsShown()) mixer_.Release();
 }
 
 void MediaWidget::PlacePanel() {
   const auto& t = tracker_.Layout();
+  if (!t.found) return;  // Explorer is restarting
   const float scale = panel_.Scale();
   const int width = static_cast<int>(std::ceil(MediaPanel::kWidth * scale));
   const int height = static_cast<int>(std::ceil(panel_.DesiredHeight() * scale));

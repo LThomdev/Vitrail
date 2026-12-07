@@ -116,6 +116,7 @@ VOID CALLBACK MonitorPanel::ProcessWork(PTP_CALLBACK_INSTANCE, PVOID context, PT
   auto result = TopMemoryProcesses(kProcessRows);
   AcquireSRWLockExclusive(&self->lock_);
   self->pending_ = std::move(result);
+  self->pendingReady_ = true;
   ReleaseSRWLockExclusive(&self->lock_);
   InterlockedExchange(&self->querying_, 0);
   PostMessageW(self->hwnd(), WM_PROCESSES_READY, 0, 0);
@@ -366,14 +367,18 @@ LRESULT MonitorPanel::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
       tracking_ = false;
       UpdateHover(-1, -1);
       return 0;
-    case WM_PROCESSES_READY:
+    case WM_PROCESSES_READY: {
       if (!IsShown()) return 0;
       AcquireSRWLockExclusive(&lock_);
-      processes_ = std::move(pending_);
+      const bool ready = pendingReady_;  // not if an earlier message already took this list
+      if (ready) processes_ = std::move(pending_);
+      pendingReady_ = false;
       ReleaseSRWLockExclusive(&lock_);
+      if (!ready) return 0;
       processesLoaded_ = true;
       Invalidate();
       return 0;
+    }
   }
   return GlassWindow::OnMessage(msg, wp, lp);
 }

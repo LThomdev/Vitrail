@@ -347,6 +347,8 @@ LRESULT CALLBACK Controller::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         self.Unload();
         return 1;
       case WM_TAP_HOST_GONE:
+        // Not if it was sent about an earlier Vitrail and a new one has attached since.
+        if (!self.hostProcess_ || WaitForSingleObject(self.hostProcess_, 0) != WAIT_OBJECT_0) return 0;
         Log(L"The host process exited without restoring the taskbar.");
         self.Detach();
         return 0;

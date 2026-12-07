@@ -49,6 +49,7 @@ class MonitorPanel : public ui::GlassWindow {
   bool processesLoaded_ = false;
   SRWLOCK lock_ = SRWLOCK_INIT;  // guards pending_
   std::vector<ProcessGroup> pending_;
+  bool pendingReady_ = false;
   PTP_WORK work_ = nullptr;
   volatile LONG querying_ = 0;
 

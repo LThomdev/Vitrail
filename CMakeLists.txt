@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.24)
-project(Vitrail VERSION 0.1.0 LANGUAGES CXX)
+project(Vitrail VERSION 0.1.0 LANGUAGES CXX RC)
 
 if(NOT MSVC)
   message(FATAL_ERROR "Vitrail is built with MSVC (Visual Studio Build Tools).")
@@ -31,10 +31,24 @@ set(VITRAIL_MONITOR
 )
 set(VITRAIL_MONITOR_LIBS gdi32 iphlpapi)
 
+# Vitrail.exe carries both DLLs as resources, so it works on its own. Rebuilt when they change.
+configure_file(src/host/vitrail.rc.in "${CMAKE_CURRENT_BINARY_DIR}/vitrail.rc.gen" @ONLY)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/vitrail.rc" INPUT "${CMAKE_CURRENT_BINARY_DIR}/vitrail.rc.gen")
+set(VITRAIL_RES "${CMAKE_CURRENT_BINARY_DIR}/vitrail.res")
+add_custom_command(OUTPUT "${VITRAIL_RES}"
+  COMMAND "${CMAKE_RC_COMPILER}" /nologo /c65001 "/I${VITRAIL_SDK_INCLUDE}/um" "/I${VITRAIL_SDK_INCLUDE}/shared"
+          "/fo${VITRAIL_RES}" "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/vitrail.rc"
+  DEPENDS vitrail_tap vitrail_shell "$<TARGET_FILE:vitrail_tap>" "$<TARGET_FILE:vitrail_shell>"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/host/vitrail.rc.in" "${CMAKE_CURRENT_SOURCE_DIR}/src/host/vitrail.ico"
+  VERBATIM)
+set_source_files_properties("${VITRAIL_RES}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)  # linked as it is
+
 # Vitrail.exe: tray host, widgets, settings. Also runs as the short-lived --inject helper.
 add_executable(vitrail WIN32
+  "${VITRAIL_RES}"
   src/host/main.cpp
   src/host/app.cpp
+  src/host/embedded.cpp
   src/host/flyouts.cpp
   src/host/fullscreen_bar.cpp
   src/host/icon.cpp
@@ -108,6 +122,11 @@ add_dependencies(vitrail vitrail_tap vitrail_shell)
 add_executable(monitor_probe src/tools/monitor_probe.cpp ${VITRAIL_MONITOR} src/shared/log.cpp src/shared/paths.cpp)
 target_include_directories(monitor_probe PRIVATE src/shared)
 target_link_libraries(monitor_probe PRIVATE ${VITRAIL_MONITOR_LIBS} shell32 ole32)
+
+# Dev tool: writes src/host/vitrail.ico from the code that draws the tray icon.
+add_executable(make_icon src/tools/make_icon.cpp src/host/icon.cpp)
+target_include_directories(make_icon PRIVATE src/shared)
+target_link_libraries(make_icon PRIVATE user32 gdi32 ole32 windowscodecs)
 
 # Development tool: xaml_probe.exe loads the read-only xaml_probe.dll into a shell process through XAML
 # Diagnostics and writes its visual tree to %LOCALAPPDATA%\Vitrail\probe-<process>.txt.

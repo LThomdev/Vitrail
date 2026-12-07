@@ -31,7 +31,9 @@ class MonitorWidget {
 
  private:
   void OnSample();
+  void PlacePill(int reserve);
   void TogglePanel();
+  void UpdateNotify();  // samples reach the UI thread only while the pill or the panel shows them
 
   bool ok_ = false;
   MonitorSettings settings_;

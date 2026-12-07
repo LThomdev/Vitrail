@@ -30,15 +30,20 @@ struct History {
 };
 
 // Samples CPU, memory, GPU, network and disk once a second on a thread-pool timer and posts `message`
-// to `notify` after each sample. Uses only cheap, documented calls: GetSystemTimes,
-// GlobalMemoryStatusEx, D3DKMTQueryStatistics (the counters Task Manager uses for GPU engines),
-// GetIfTable2 and IOCTL_DISK_PERFORMANCE. No admin rights needed.
+// to `notify` after each sample, while someone is looking (SetNotify). Uses only cheap, documented calls:
+// GetSystemTimes, GlobalMemoryStatusEx, D3DKMTQueryStatistics (the counters Task Manager uses for GPU
+// engines), GetIfEntry2 and IOCTL_DISK_PERFORMANCE. No admin rights needed.
 class Sampler {
  public:
   Sampler(HWND notify, UINT message);
   ~Sampler();
   Sampler(const Sampler&) = delete;
   Sampler& operator=(const Sampler&) = delete;
+
+  // Whether to post `message`. Sampling goes on either way: the panel shows the last minute.
+  void SetNotify(bool on) { InterlockedExchange(&wanted_, on ? 1 : 0); }
+  // Devices were added or removed: looks for GPUs and disks again with the next sample.
+  void DevicesChanged() { InterlockedExchange(&rescan_, 1); }
 
   bool Latest(Sample& out) const;
   History Snapshot() const;
@@ -53,6 +58,8 @@ class Sampler {
   PTP_TIMER timer_ = nullptr;
   State* state_ = nullptr;  // only touched by Tick (one at a time)
   volatile LONG busy_ = 0;
+  volatile LONG wanted_ = 1;
+  volatile LONG rescan_ = 0;
 
   mutable SRWLOCK lock_ = SRWLOCK_INIT;
   std::array<Sample, kHistoryLength> ring_{};

@@ -3,6 +3,7 @@
 #include <array>
 
 #include "../shared/common.h"
+#include "../shared/glass_settings.h"
 
 namespace vitrail {
 
@@ -25,14 +26,15 @@ class FlyoutStyler {
 
   // Brings both parts in line with settings.ini: loads the DLL where the glass is wanted and it is
   // not there yet, tells the loaded ones to reapply or to restore.
-  void Apply();
+  void Apply(const GlassSettings& glass);
   // Restores both parts; the DLL stays, dormant. True if every loaded one confirmed.
   bool Restore(DWORD timeoutMs);
   // Kill switch: restores both parts and unloads the DLL. A process that doesn't answer is ended;
   // Windows starts it again, as it was.
   void Unload(DWORD timeoutMs);
 
-  void OnLoaded(WPARAM part, LPARAM reported);
+  // attach: go on and put the glass on. False (safe mode came on meanwhile): leave the DLL dormant.
+  void OnLoaded(WPARAM part, LPARAM reported, bool attach);
   // A part's process exited. Returns that part's name if the crash guard just turned its glass off
   // for this session (it exited twice within 5 minutes with the glass on), otherwise nullptr.
   const wchar_t* OnExited(WPARAM part);

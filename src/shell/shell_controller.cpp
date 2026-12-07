@@ -59,8 +59,14 @@ wux::DependencyObject RootOf(wux::DependencyObject node) {
 }
 
 SRWLOCK g_lock = SRWLOCK_INIT;
-std::vector<DWORD> g_seenThreads;  // threads the hook already looked at
+struct SeenThread {
+  DWORD id;
+  ULONGLONG tried;  // when the hook last looked at it
+  bool done;        // it has, or had, its ThreadController
+};
+std::vector<SeenThread> g_seenThreads;
 LONG g_controllers = 0;            // live ThreadControllers in this process
+volatile bool g_unloading = false;
 bool g_classRegistered = false;
 
 DWORD WINAPI UnloadThread(LPVOID) {
@@ -82,19 +88,30 @@ void OnHookCall() {
     LoadLibraryW(path);
     Log(L"Loaded into %s (pid %lu).", PartName(), GetCurrentProcessId());
   }
+  if (ThisProcess() == Part::None) return;
   const DWORD thread = GetCurrentThreadId();
+  const ULONGLONG now = GetTickCount64();
+  const auto isThis = [thread](const SeenThread& t) { return t.id == thread; };
+  // The process may have just started and its XAML may come a moment later, so look again now and then.
   AcquireSRWLockExclusive(&g_lock);
-  const bool seen = std::find(g_seenThreads.begin(), g_seenThreads.end(), thread) != g_seenThreads.end();
-  if (!seen) g_seenThreads.push_back(thread);
+  auto it = std::find_if(g_seenThreads.begin(), g_seenThreads.end(), isThis);
+  const bool look = it == g_seenThreads.end() || (!it->done && now - it->tried >= 200);
+  if (it == g_seenThreads.end()) g_seenThreads.push_back({thread, now, false});
+  else if (look) it->tried = now;
   ReleaseSRWLockExclusive(&g_lock);
-  if (!seen && ThisProcess() != Part::None) ThreadController::CreateForThisThread();
+  if (!look || !ThreadController::CreateForThisThread()) return;
+  AcquireSRWLockExclusive(&g_lock);
+  it = std::find_if(g_seenThreads.begin(), g_seenThreads.end(), isThis);
+  if (it != g_seenThreads.end()) it->done = true;
+  ReleaseSRWLockExclusive(&g_lock);
 }
 
-void ThreadController::CreateForThisThread() {
+bool ThreadController::CreateForThisThread() {
+  if (g_unloading) return false;
   try {
-    if (!wux::Window::Current()) return;  // not a XAML thread
+    if (!wux::Window::Current()) return false;  // not a XAML thread
   } catch (...) {
-    return;  // no XAML (or no apartment) on this thread
+    return false;  // no XAML (or no apartment) on this thread
   }
   if (!g_classRegistered) {
     WNDCLASSEXW wc{};
@@ -109,10 +126,11 @@ void ThreadController::CreateForThisThread() {
   if (!self->hwnd_) {
     Log(L"Could not create the control window on thread %lu (%lu).", GetCurrentThreadId(), GetLastError());
     delete self;
-    return;
+    return false;
   }
   InterlockedIncrement(&g_controllers);
   Log(L"Ready on %s's XAML thread %lu, waiting for Vitrail.", PartName(), GetCurrentThreadId());
+  return true;
 }
 
 ThreadController::~ThreadController() {
@@ -156,6 +174,8 @@ LRESULT ThreadController::Handle(UINT msg, WPARAM wp, LPARAM lp) {
       Unload();  // deletes this
       return 1;
     case WM_SHELL_HOST_GONE:
+      // Not if it was sent about an earlier Vitrail and a new one has attached since.
+      if (!hostProcess_ || WaitForSingleObject(hostProcess_, 0) != WAIT_OBJECT_0) return 0;
       Log(L"Vitrail exited without restoring %s. Restoring it.", PartName());
       Detach();
       return 0;
@@ -213,6 +233,7 @@ void ThreadController::Unload() {
   const bool last = InterlockedDecrement(&g_controllers) == 0;
   delete this;
   if (last) {
+    g_unloading = true;
     if (HANDLE thread = CreateThread(nullptr, 0, UnloadThread, nullptr, 0, nullptr)) CloseHandle(thread);
   }
 }

@@ -1,0 +1,32 @@
+#include <winver.h>
+
+// What Explorer shows for Vitrail.exe. Made from icon.cpp by make_icon.exe.
+1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/src/host/vitrail.ico"
+
+// The DLLs Vitrail loads into Explorer, Start and Quick Settings (see embedded.h).
+101 RCDATA "$<TARGET_FILE:vitrail_tap>"
+102 RCDATA "$<TARGET_FILE:vitrail_shell>"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Vitrail"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "Vitrail"
+      VALUE "OriginalFilename", "Vitrail.exe"
+      VALUE "ProductName", "Vitrail"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

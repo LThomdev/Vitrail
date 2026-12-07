@@ -10,9 +10,25 @@ namespace {
 
 constexpr size_t kNonce = 12, kTag = 16;
 
+// A virus scanner or a backup can have a file open for a moment.
+template <typename Fn>
+bool Patiently(Fn attempt) {
+  for (int tries = 0;; ++tries) {
+    if (attempt()) return true;
+    const DWORD error = GetLastError();
+    const bool busy = error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED;
+    if (!busy || tries >= 5) return false;
+    Sleep(30);
+  }
+}
+
 bool ReadWhole(const std::wstring& path, Bytes& out) {
-  HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
-                            nullptr);
+  HANDLE file = INVALID_HANDLE_VALUE;
+  Patiently([&] {
+    file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+    return file != INVALID_HANDLE_VALUE;
+  });
   if (file == INVALID_HANDLE_VALUE) return false;
   LARGE_INTEGER size{};
   DWORD read = 0;
@@ -33,7 +49,9 @@ bool WriteWhole(const std::wstring& path, const Bytes& data) {
   const bool ok =
       WriteFile(file, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) && written == data.size();
   CloseHandle(file);
-  if (ok && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+  if (ok && Patiently([&] { return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE; })) {
+    return true;
+  }
   const DWORD error = GetLastError();
   DeleteFileW(temp.c_str());
   SetLastError(error);

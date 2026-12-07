@@ -214,6 +214,14 @@ void ButtonEffects::Sync() {
     }
   }
   if (overlayCanvas_) {
+    // The overlay is as wide as the taskbar, which changes with the display's resolution and scale.
+    if (const auto root = repeater_.XamlRoot()) {
+      const auto size = root.Size();
+      if (size.Width > 0 && std::fabs(size.Width - overlayCanvas_.Width()) >= 0.5) {
+        overlayCanvas_.Width(size.Width);
+        if (bar_) bar_.Size({size.Width, static_cast<float>(overlayCanvas_.Height())});
+      }
+    }
     MeasureBase();
     if (dockActive_) LayoutDock();
   }

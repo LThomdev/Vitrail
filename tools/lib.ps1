@@ -67,7 +67,7 @@ function Stop-VitrailAll {
 # The shell processes that have VitrailShell.dll loaded (Start, Quick Settings).
 function Get-ShellDllHosts {
     Get-Process $ShellHosts -ErrorAction SilentlyContinue |
-        Where-Object { $_.Modules | Where-Object { $_.ModuleName -eq 'VitrailShell.dll' } }
+        Where-Object { $_.Modules | Where-Object { $_.ModuleName -like 'VitrailShell*' } }
 }
 
 # Ends the shell processes holding VitrailShell.dll (Windows starts them again within seconds, as

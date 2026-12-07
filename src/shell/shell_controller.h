@@ -20,7 +20,7 @@ void OnHookCall();
 class ThreadController {
  public:
   // Creates the controller for the calling thread, if that thread runs XAML.
-  static void CreateForThisThread();
+  static bool CreateForThisThread();
 
  private:
   ThreadController() = default;

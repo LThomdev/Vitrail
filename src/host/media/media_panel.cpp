@@ -120,6 +120,7 @@ void MediaPanel::DrawSlider(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* brush,
 void MediaPanel::DrawContent(ID2D1DeviceContext* dc, float w, float) {
   if (!state_) {
     hits_.clear();
+    hoverIndex_ = -1;
     return;
   }
   winrt::com_ptr<ID2D1SolidColorBrush> primary, secondary, brush;
@@ -261,6 +262,13 @@ void MediaPanel::DrawContent(ID2D1DeviceContext* dc, float w, float) {
     swprintf_s(more, L"%zu more in Windows' volume mixer", apps.size() - kMaxAppRows);
     ui::DrawTextIn(dc, small_.get(), more, kPad + 32, y, w - 2 * kPad, kMoreRow, secondary.get());
   }
+
+  // The same item may have another place in the new list.
+  int hover = -1;
+  for (size_t i = 0; i < hits_.size() && hover < 0; ++i) {
+    if (wasHovered(hits_[i].kind, hits_[i].index)) hover = static_cast<int>(i);
+  }
+  hoverIndex_ = hover;
 }
 
 const MediaPanel::Hit* MediaPanel::HitAt(float x, float y) const {

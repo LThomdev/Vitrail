@@ -21,10 +21,17 @@ uint64_t FileTimeValue(const FILETIME& ft) {
   return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
 }
 
+// From the performance counter: the clock on the wall can be set forwards or back between two samples.
 uint64_t NowTicks100ns() {
-  FILETIME ft;
-  GetSystemTimePreciseAsFileTime(&ft);
-  return FileTimeValue(ft);
+  static const uint64_t frequency = [] {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    return static_cast<uint64_t>(f.QuadPart);
+  }();
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  const uint64_t ticks = static_cast<uint64_t>(now.QuadPart);
+  return ticks / frequency * 10'000'000 + ticks % frequency * 10'000'000 / frequency;
 }
 
 // --- GPU -------------------------------------------------------------------------------------------
@@ -68,16 +75,34 @@ std::vector<GpuAdapter> OpenGpuAdapters() {
   return result;
 }
 
+// Finds the GPUs again, keeping the counters of those that were there before.
+void RefreshGpuAdapters(std::vector<GpuAdapter>& adapters) {
+  auto fresh = OpenGpuAdapters();
+  for (auto& now : fresh) {
+    for (auto& before : adapters) {
+      if (before.luid.LowPart == now.luid.LowPart && before.luid.HighPart == now.luid.HighPart &&
+          before.lastRunning.size() == now.lastRunning.size()) {
+        now.lastRunning = std::move(before.lastRunning);
+        break;
+      }
+    }
+  }
+  adapters = std::move(fresh);
+}
+
 // Busiest engine across all GPUs, in percent, over `elapsed100ns`. -1 when nothing could be read.
-float SampleGpu(std::vector<GpuAdapter>& adapters, uint64_t elapsed100ns) {
+// lost: a GPU no longer answers (its driver was restarted or updated, which gives it a new identity).
+float SampleGpu(std::vector<GpuAdapter>& adapters, uint64_t elapsed100ns, bool& lost) {
   float busiest = -1;
   for (auto& adapter : adapters) {
+    bool answered = adapter.lastRunning.empty();
     for (size_t node = 0; node < adapter.lastRunning.size(); ++node) {
       D3DKMT_QUERYSTATISTICS stats{};
       stats.Type = D3DKMT_QUERYSTATISTICS_NODE;
       stats.AdapterLuid = adapter.luid;
       stats.QueryNode.NodeId = static_cast<UINT>(node);
       if (D3DKMTQueryStatistics(&stats) != 0) continue;
+      answered = true;
       const int64_t running = stats.QueryResult.NodeInformation.GlobalInformation.RunningTime.QuadPart;
       const int64_t last = adapter.lastRunning[node];
       adapter.lastRunning[node] = running;
@@ -85,6 +110,7 @@ float SampleGpu(std::vector<GpuAdapter>& adapters, uint64_t elapsed100ns) {
       const float pct = 100.0f * static_cast<float>(running - last) / static_cast<float>(elapsed100ns);
       busiest = std::max(busiest, std::clamp(pct, 0.0f, 100.0f));
     }
+    if (!answered) lost = true;
   }
   return busiest;
 }
@@ -92,73 +118,142 @@ float SampleGpu(std::vector<GpuAdapter>& adapters, uint64_t elapsed100ns) {
 // --- Disk ------------------------------------------------------------------------------------------
 
 struct Disk {
-  HANDLE handle = INVALID_HANDLE_VALUE;
+  int number = 0;                        // PhysicalDrive<number>
+  HANDLE handle = INVALID_HANDLE_VALUE;  // kept open, except for disks that can be unplugged
   DISK_PERFORMANCE last{};
-  bool primed = false;
 };
 
-std::vector<Disk> OpenDisks() {
-  std::vector<Disk> disks;
+// No access rights are needed for IOCTL_DISK_PERFORMANCE, so this works without admin.
+HANDLE OpenDisk(int number) {
+  wchar_t path[32];
+  swprintf_s(path, L"\\\\.\\PhysicalDrive%d", number);
+  return CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+}
+
+bool ReadDisk(HANDLE disk, DISK_PERFORMANCE& perf) {
+  DWORD bytes = 0;
+  return DeviceIoControl(disk, IOCTL_DISK_PERFORMANCE, nullptr, 0, &perf, sizeof(perf), &bytes, nullptr) != FALSE;
+}
+
+bool CanBeUnplugged(HANDLE disk) {
+  STORAGE_HOTPLUG_INFO info{};
+  DWORD bytes = 0;
+  return DeviceIoControl(disk, IOCTL_STORAGE_GET_HOTPLUG_INFO, nullptr, 0, &info, sizeof(info), &bytes, nullptr) &&
+         (info.DeviceHotplug || info.MediaRemovable || info.MediaHotplug);
+}
+
+void CloseDisks(std::vector<Disk>& disks) {
+  for (auto& disk : disks) {
+    if (disk.handle != INVALID_HANDLE_VALUE) CloseHandle(disk.handle);
+  }
+  disks.clear();
+}
+
+// Finds the disks (again), keeping the counters of those that were there before.
+void RefreshDisks(std::vector<Disk>& disks) {
+  std::vector<Disk> fresh;
   for (int i = 0; i < 32; ++i) {
-    wchar_t path[32];
-    swprintf_s(path, L"\\\\.\\PhysicalDrive%d", i);
-    // No access rights are needed for IOCTL_DISK_PERFORMANCE, so this works without admin.
-    HANDLE h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE h = OpenDisk(i);
     if (h == INVALID_HANDLE_VALUE) continue;
-    DISK_PERFORMANCE perf{};
-    DWORD bytes = 0;
-    if (!DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, nullptr, 0, &perf, sizeof(perf), &bytes, nullptr)) {
+    Disk disk;
+    disk.number = i;
+    if (!ReadDisk(h, disk.last)) {
       CloseHandle(h);
       continue;
     }
-    Disk disk;
-    disk.handle = h;
-    disk.last = perf;
-    disk.primed = true;
-    disks.push_back(disk);
+    for (const auto& before : disks) {
+      if (before.number == i) disk.last = before.last;
+    }
+    // An open handle could be in the way of "Safely remove", so those are opened for each reading.
+    if (CanBeUnplugged(h)) CloseHandle(h);
+    else disk.handle = h;
+    fresh.push_back(disk);
   }
-  return disks;
+  CloseDisks(disks);
+  disks = std::move(fresh);
 }
 
-void SampleDisks(std::vector<Disk>& disks, float& active, double& read, double& write, double seconds) {
+// lost: a disk no longer answers.
+void SampleDisks(std::vector<Disk>& disks, float& active, double& read, double& write, double seconds, bool& lost) {
   active = disks.empty() ? -1.0f : 0.0f;
   read = write = 0;
   for (auto& disk : disks) {
+    const bool kept = disk.handle != INVALID_HANDLE_VALUE;
+    HANDLE h = kept ? disk.handle : OpenDisk(disk.number);
     DISK_PERFORMANCE perf{};
-    DWORD bytes = 0;
-    if (!DeviceIoControl(disk.handle, IOCTL_DISK_PERFORMANCE, nullptr, 0, &perf, sizeof(perf), &bytes, nullptr)) {
+    const bool ok = h != INVALID_HANDLE_VALUE && ReadDisk(h, perf);
+    if (!kept && h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    if (!ok) {
+      lost = true;
       continue;
     }
     const double query = static_cast<double>(perf.QueryTime.QuadPart - disk.last.QueryTime.QuadPart);
     const double idle = static_cast<double>(perf.IdleTime.QuadPart - disk.last.IdleTime.QuadPart);
-    if (disk.primed && query > 0) {
-      active = std::max(active, static_cast<float>(std::clamp(100.0 * (1.0 - idle / query), 0.0, 100.0)));
-      if (seconds > 0) {
-        read += static_cast<double>(perf.BytesRead.QuadPart - disk.last.BytesRead.QuadPart) / seconds;
-        write += static_cast<double>(perf.BytesWritten.QuadPart - disk.last.BytesWritten.QuadPart) / seconds;
-      }
-    }
+    const double bytesRead = static_cast<double>(perf.BytesRead.QuadPart - disk.last.BytesRead.QuadPart);
+    const double bytesWritten = static_cast<double>(perf.BytesWritten.QuadPart - disk.last.BytesWritten.QuadPart);
     disk.last = perf;
-    disk.primed = true;
+    // Counters that went backwards belong to another disk that got this number.
+    if (query <= 0 || idle < 0 || bytesRead < 0 || bytesWritten < 0) continue;
+    active = std::max(active, static_cast<float>(std::clamp(100.0 * (1.0 - idle / query), 0.0, 100.0)));
+    if (seconds > 0) {
+      read += bytesRead / seconds;
+      write += bytesWritten / seconds;
+    }
   }
 }
 
 // --- Network ---------------------------------------------------------------------------------------
 
-bool NetworkTotals(uint64_t& in, uint64_t& out) {
-  in = out = 0;
+// Windows lists dozens of interfaces (43 on a plain laptop), nearly all of them filters and tunnels, and
+// listing them takes ten times as long as everything else here. So the list is read only when Windows
+// reports a change, and once a minute in case it didn't. In between, only the adapters in use are read.
+constexpr int kNetworkRescanTicks = 60;
+
+struct NetAdapter {
+  ULONG64 luid = 0;
+  uint64_t in = 0, out = 0;  // bytes since it came up, as of the last sample
+};
+
+void RefreshNetwork(std::vector<NetAdapter>& adapters) {
   MIB_IF_TABLE2* table = nullptr;
-  if (GetIfTable2(&table) != NO_ERROR || !table) return false;
+  if (GetIfTable2(&table) != NO_ERROR || !table) return;
+  std::vector<NetAdapter> fresh;
   for (ULONG i = 0; i < table->NumEntries; ++i) {
     const MIB_IF_ROW2& row = table->Table[i];
     // Physical adapters only, so traffic through virtual switches and VPNs is not counted twice.
     if (!row.InterfaceAndOperStatusFlags.HardwareInterface) continue;
     if (row.OperStatus != IfOperStatusUp || row.Type == IF_TYPE_SOFTWARE_LOOPBACK) continue;
-    in += row.InOctets;
-    out += row.OutOctets;
+    // A new one starts at its current count: what it carried before is not this second's traffic.
+    NetAdapter adapter{row.InterfaceLuid.Value, row.InOctets, row.OutOctets};
+    for (const auto& before : adapters) {
+      if (before.luid == adapter.luid) adapter = before;
+    }
+    fresh.push_back(adapter);
   }
   FreeMibTable(table);
-  return true;
+  adapters = std::move(fresh);
+}
+
+// Bytes since the last sample. lost: an adapter went away or down.
+void SampleNetwork(std::vector<NetAdapter>& adapters, uint64_t& in, uint64_t& out, bool& lost) {
+  in = out = 0;
+  for (auto& adapter : adapters) {
+    MIB_IF_ROW2 row{};
+    row.InterfaceLuid.Value = adapter.luid;
+    if (GetIfEntry2(&row) != NO_ERROR || row.OperStatus != IfOperStatusUp) {
+      lost = true;
+      continue;
+    }
+    // Some drivers start counting again from 0 after a reconnect.
+    if (row.InOctets >= adapter.in) in += row.InOctets - adapter.in;
+    if (row.OutOctets >= adapter.out) out += row.OutOctets - adapter.out;
+    adapter.in = row.InOctets;
+    adapter.out = row.OutOctets;
+  }
+}
+
+VOID NETIOAPI_API_ OnInterfaceChange(PVOID context, PMIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE) {
+  InterlockedExchange(static_cast<volatile LONG*>(context), 1);
 }
 
 }  // namespace
@@ -166,21 +261,27 @@ bool NetworkTotals(uint64_t& in, uint64_t& out) {
 struct Sampler::State {
   uint64_t lastTime = 0;
   uint64_t lastIdle = 0, lastKernel = 0, lastUser = 0;
-  uint64_t lastIn = 0, lastOut = 0;
-  bool netPrimed = false;
   std::vector<GpuAdapter> gpus;
   std::vector<Disk> disks;
-  int tick = 0;
+  std::vector<NetAdapter> network;
+  volatile LONG networkChanged = 0;
+  HANDLE networkNotify = nullptr;
+  int networkAge = 0;    // samples since the interfaces were last listed
+  int deviceAge = 0;     // samples since the GPUs and disks were last looked for
 
   ~State() {
-    for (auto& d : disks) CloseHandle(d.handle);
+    if (networkNotify) CancelMibChangeNotify2(networkNotify);
+    CloseDisks(disks);
   }
 };
 
 Sampler::Sampler(HWND notify, UINT message) : notify_(notify), message_(message) {
   state_ = new State();
   state_->gpus = OpenGpuAdapters();
-  state_->disks = OpenDisks();
+  RefreshDisks(state_->disks);
+  NotifyIpInterfaceChange(AF_UNSPEC, OnInterfaceChange, const_cast<LONG*>(&state_->networkChanged), FALSE,
+                          &state_->networkNotify);
+  RefreshNetwork(state_->network);
   Log(L"System monitor: %zu GPU(s), %zu disk(s).", state_->gpus.size(), state_->disks.size());
   Tick();  // primes the counters; the first real sample comes one second later
 
@@ -217,6 +318,17 @@ void Sampler::Tick() {
   const double seconds = static_cast<double>(elapsed) / 1e7;
   Sample sample;
 
+  ++s.deviceAge;
+  if (InterlockedExchange(&rescan_, 0) != 0) {
+    s.deviceAge = 0;
+    const size_t gpus = s.gpus.size(), disks = s.disks.size();
+    RefreshGpuAdapters(s.gpus);
+    RefreshDisks(s.disks);
+    if (s.gpus.size() != gpus || s.disks.size() != disks) {
+      Log(L"System monitor: now %zu GPU(s), %zu disk(s).", s.gpus.size(), s.disks.size());
+    }
+  }
+
   FILETIME idleFt, kernelFt, userFt;
   if (GetSystemTimes(&idleFt, &kernelFt, &userFt)) {
     const uint64_t idle = FileTimeValue(idleFt), kernel = FileTimeValue(kernelFt), user = FileTimeValue(userFt);
@@ -238,19 +350,22 @@ void Sampler::Tick() {
     sample.ram = mem.ullTotalPhys ? 100.0f * static_cast<float>(sample.ramUsed) / static_cast<float>(mem.ullTotalPhys) : 0;
   }
 
-  sample.gpu = SampleGpu(s.gpus, elapsed);
-  SampleDisks(s.disks, sample.disk, sample.diskRead, sample.diskWrite, seconds);
+  bool deviceLost = false;
+  sample.gpu = SampleGpu(s.gpus, elapsed, deviceLost);
+  SampleDisks(s.disks, sample.disk, sample.diskRead, sample.diskWrite, seconds, deviceLost);
+  if (deviceLost && s.deviceAge >= 10) DevicesChanged();  // look again, but not every second
 
+  if (InterlockedExchange(&s.networkChanged, 0) != 0 || ++s.networkAge >= kNetworkRescanTicks) {
+    s.networkAge = 0;
+    RefreshNetwork(s.network);
+  }
   uint64_t in = 0, out = 0;
-  if (NetworkTotals(in, out)) {
-    // Counters can go backwards when an adapter disappears; treat that as zero traffic.
-    if (s.netPrimed && seconds > 0) {
-      sample.netDown = in >= s.lastIn ? static_cast<double>(in - s.lastIn) / seconds : 0;
-      sample.netUp = out >= s.lastOut ? static_cast<double>(out - s.lastOut) / seconds : 0;
-    }
-    s.lastIn = in;
-    s.lastOut = out;
-    s.netPrimed = true;
+  bool adapterLost = false;
+  SampleNetwork(s.network, in, out, adapterLost);
+  if (adapterLost) InterlockedExchange(&s.networkChanged, 1);
+  if (seconds > 0) {
+    sample.netDown = static_cast<double>(in) / seconds;
+    sample.netUp = static_cast<double>(out) / seconds;
   }
 
   const bool first = s.lastTime == 0;
@@ -262,7 +377,7 @@ void Sampler::Tick() {
   next_ = (next_ + 1) % kHistoryLength;
   count_ = std::min(count_ + 1, kHistoryLength);
   ReleaseSRWLockExclusive(&lock_);
-  if (notify_) PostMessageW(notify_, message_, 0, 0);
+  if (notify_ && wanted_) PostMessageW(notify_, message_, 0, 0);
 }
 
 bool Sampler::Latest(Sample& out) const {

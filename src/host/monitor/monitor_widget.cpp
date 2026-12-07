@@ -45,9 +45,14 @@ MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSetting
     };
     pill_.onOtherMessage = [this](UINT msg, WPARAM, LPARAM) {
       if (msg == WM_MONITOR_SAMPLE) OnSample();
+      else if (msg == WM_DEVICECHANGE && sampler_) sampler_->DevicesChanged();
     };
-    panel_.onClosed = [this] { panelClosedAt_ = GetTickCount64(); };
+    panel_.onClosed = [this] {
+      panelClosedAt_ = GetTickCount64();
+      UpdateNotify();
+    };
     sampler_ = std::make_unique<Sampler>(pill_.hwnd(), WM_MONITOR_SAMPLE);
+    UpdateNotify();
     tracker_ = &tracker;
     ok_ = true;
     Log(L"System monitor started.");
@@ -78,7 +83,16 @@ void MonitorWidget::OnSample() {
   if (panel_.IsShown()) panel_.SetHistory(sampler_->Snapshot());
 }
 
+void MonitorWidget::UpdateNotify() {
+  if (sampler_) sampler_->SetNotify(pill_.IsShown() || panel_.IsShown());
+}
+
 void MonitorWidget::Position(int reserve) {
+  PlacePill(reserve);
+  UpdateNotify();
+}
+
+void MonitorWidget::PlacePill(int reserve) {
   if (!tracker_) return;
   const auto& t = tracker_->Layout();
   if (!t.found || t.hidden || t.fullscreen) {
@@ -140,9 +154,10 @@ void MonitorWidget::Position(int reserve) {
     return;
   }
   loggedNoRoom_ = false;
+  const bool wasShown = pill_.IsShown();
+  if (!wasShown) OnSample();  // it wasn't told about the samples meanwhile
   pill_.SetView(view);
   pill_.SetBounds(x, y, width, height, true);
-  const bool wasShown = pill_.IsShown();
   pill_.Show(true);
   if (!wasShown) pill_.Invalidate();
   // Stay above the taskbar, which Explorer raises whenever it is clicked or slides in.
@@ -169,6 +184,7 @@ void MonitorWidget::TogglePanel() {
   const int y = t.monitor.bottom - taskbarHeight - gap - height;
   panel_.SetOrigin((pill.left + pill.right) / 2);
   panel_.Open(x, y, width, height, sampler_->Snapshot());
+  UpdateNotify();
 }
 
 }  // namespace vitrail::monitor

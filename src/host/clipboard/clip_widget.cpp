@@ -92,6 +92,7 @@ ClipWidget::ClipWidget(const ClipboardSettings& settings, const GlassSettings& g
       Changed();
       Log(L"Clipboard: unpinned history deleted.");
     };
+    if (store_.Dirty()) SetTimer(pill_.hwnd(), kSaveTimer, kSaveDelay, nullptr);  // Prune removed something
     listening_ = AddClipboardFormatListener(pill_.hwnd()) != FALSE;
     if (!listening_) Log(L"Clipboard: Windows refused the clipboard listener (%lu).", GetLastError());
     RegisterKey();
@@ -290,6 +291,7 @@ void ClipWidget::TogglePanel() {
   KillTimer(pill_.hwnd(), kPasteTimer);
   target_ = GetForegroundWindow();
   store_.Prune();
+  if (store_.Dirty()) SetTimer(pill_.hwnd(), kSaveTimer, kSaveDelay, nullptr);
   const auto& t = tracker_.Layout();
   MONITORINFO info{sizeof(info)};
   GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
@@ -375,7 +377,8 @@ bool ClipWidget::PutOnClipboard(const Clip& clip) {
 }
 
 void ClipWidget::RenderImage() {
-  if (!offered_.empty()) Offer(CF_DIB, ImageToDib(offered_));
+  // Windows keeps the bitmap from here on and doesn't ask again, so the PNG isn't needed any more.
+  if (!offered_.empty() && Offer(CF_DIB, ImageToDib(offered_))) Bytes().swap(offered_);
 }
 
 }  // namespace vitrail::clipboard

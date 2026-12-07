@@ -20,6 +20,7 @@ class ClipPanel : public ui::GlassWindow {
   float DesiredHeight();
 
   void SetStore(ClipStore* store) { store_ = store; }
+  // Call DesiredHeight() first: it lays the list out.
   void Open(int x, int y, int width, int height);
   void Close();
   // The history changed.
@@ -62,6 +63,7 @@ class ClipPanel : public ui::GlassWindow {
   D2D1_RECT_F PinRect(const Row& row) const;
   D2D1_RECT_F RemoveRect(const Row& row) const;
   D2D1_RECT_F ClearRect() const;
+  bool CanClear() const;  // there is something unpinned, so the Clear button shows
   void DrawRow(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* brush, const Row& row, const Clip& clip);
 
   ClipStore* store_ = nullptr;

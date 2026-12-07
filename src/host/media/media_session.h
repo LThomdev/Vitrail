@@ -83,7 +83,9 @@ class MediaSessions {
   UINT message_;
   Manager manager_{nullptr};
   Session session_{nullptr};  // the one shown
-  std::wstring overrideId_;   // chosen with Select()
+  std::vector<Session> listed_;  // the sessions in state_.sessions, in the same order
+  Session override_{nullptr};    // chosen with Select()
+  std::wstring overrideId_;      // its app, to find the app's next session once this one has ended
   winrt::event_token currentToken_{}, sessionsToken_{};
   winrt::event_token propsToken_{}, playbackToken_{}, timelineToken_{};
   void Unwatch();

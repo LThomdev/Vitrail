@@ -136,9 +136,10 @@ class App {
   void Quit();
 
   void OnSettingsFileChanged();
-  void UpdateMonitor();
-  void UpdateMedia();
-  void UpdateClipboard();
+  void UpdateWidgets(const GlassSettings& glass);  // brings all three in line with settings.ini
+  void UpdateMonitor(const GlassSettings& glass);
+  void UpdateMedia(const GlassSettings& glass);
+  void UpdateClipboard(const GlassSettings& glass);
   void PositionWidgets();
   void UpdateHoles(bool all = false);
   void UpdateFullscreenBar();
@@ -211,7 +212,8 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
   styler_ = std::make_unique<ShellStyler>(hwnd_);
   if (!safe_) styler_->Apply();
   flyouts_ = std::make_unique<FlyoutStyler>(hwnd_, kFlyoutTimer);
-  if (!safe_) flyouts_->Apply();
+  const auto glass = GlassSettings::Load();
+  if (!safe_) flyouts_->Apply(glass);
 
   // Widgets are Vitrail's own windows, so they run in safe mode too.
   monitor::MonitorSettings::WriteDefaultsIfMissing();
@@ -224,9 +226,7 @@ int App::Run(HINSTANCE instance, const LaunchOptions& opts) {
         if (styler_) styler_->Post(WM_TAP_RAISE, static_cast<WPARAM>(mode), 0);
       },
       [this] { PositionWidgets(); });
-  UpdateMonitor();
-  UpdateMedia();
-  UpdateClipboard();
+  UpdateWidgets(glass);
 
   std::wstring startupNote;
   if (safe_ && safeReason_ != SafeReason::Setting) {
@@ -383,10 +383,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
 
     case WM_VITRAIL_FLYOUT_LOADED:
-      if (flyouts_) {
-        if (safe_) flyouts_->Restore(3000);  // safe mode came on while it was loading
-        else flyouts_->OnLoaded(wp, lp);
-      }
+      if (flyouts_) flyouts_->OnLoaded(wp, lp, !safe_);  // safe mode may have come on while it was loading
       return 0;
 
     case WM_VITRAIL_FLYOUT_EXITED:
@@ -412,16 +409,14 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
         OnSettingsFileChanged();
       } else if (wp == kThemeTimer) {
         KillTimer(hwnd_, kThemeTimer);
-        // Start and Quick Settings fall back to a solid colour that follows the light/dark mode.
-        if (flyouts_ && !safe_) flyouts_->Apply();
-        // The tint can follow the light/dark mode and the accent colour: restyle with the new one.
         const auto glass = GlassSettings::Load();
+        // Start and Quick Settings fall back to a solid colour that follows the light/dark mode.
+        if (flyouts_ && !safe_) flyouts_->Apply(glass);
+        // The tint can follow the light/dark mode and the accent colour: restyle with the new one.
         if (glass.lightTint || glass.tintSource == GlassSettings::TintSource::Accent) {
           Log(L"Windows theme or accent colour changed. Applying the tint for it.");
           if (styler_ && !safe_) styler_->Reload();
-          UpdateMonitor();
-          UpdateMedia();
-          UpdateClipboard();
+          UpdateWidgets(glass);
         }
       }
       return 0;
@@ -589,13 +584,15 @@ void App::ShowTrayMenu(POINT pt) {
 }
 
 void App::RegisterKillSwitch() {
+  if (hotkeyRegistered_) UnregisterHotKey(hwnd_, kKillSwitchHotkeyId);
   hotkeyRegistered_ =
       RegisterHotKey(hwnd_, kKillSwitchHotkeyId, settings_.killModifiers | MOD_NOREPEAT, settings_.killKey) != FALSE;
   if (hotkeyRegistered_) {
     Log(L"Kill switch hotkey registered: %s.", HotkeyText(settings_.killModifiers, settings_.killKey).c_str());
   } else {
+    const DWORD error = GetLastError();
     Log(L"Kill switch hotkey %s could not be registered (%lu).",
-        HotkeyText(settings_.killModifiers, settings_.killKey).c_str(), GetLastError());
+        HotkeyText(settings_.killModifiers, settings_.killKey).c_str(), error);
   }
 }
 
@@ -613,7 +610,7 @@ void App::SetSafeMode(bool on, SafeReason reason) {
     UpdateFullscreenBar();
   } else {
     styler_->Apply();
-    if (flyouts_) flyouts_->Apply();
+    if (flyouts_) flyouts_->Apply(GlassSettings::Load());
   }
 }
 
@@ -623,16 +620,27 @@ void App::OnSettingsFileChanged() {
   if (CompareFileTime(&info.ftLastWriteTime, &settingsWriteTime_) == 0) return;  // another file changed
   settingsWriteTime_ = info.ftLastWriteTime;
   Log(L"settings.ini changed. Applying.");
+  const auto glass = GlassSettings::Load();
   if (styler_ && !safe_) styler_->Reload();
-  if (flyouts_ && !safe_) flyouts_->Apply();
-  UpdateMonitor();
-  UpdateMedia();
-  UpdateClipboard();
+  if (flyouts_ && !safe_) flyouts_->Apply(glass);
+  UpdateWidgets(glass);
   UpdateFullscreenBar();
-  const Settings fresh = Settings::Load();
-  if (fresh.startWithWindows != settings_.startWithWindows) ApplyStartWithWindows(fresh.startWithWindows);
-  settings_.startWithWindows = fresh.startWithWindows;
-  settings_.startInTray = fresh.startInTray;
+  const Settings before = settings_;
+  settings_ = Settings::Load();
+  if (settings_.startWithWindows != before.startWithWindows) ApplyStartWithWindows(settings_.startWithWindows);
+  if (settings_.killModifiers != before.killModifiers || settings_.killKey != before.killKey) {
+    RegisterKillSwitch();
+    if (!hotkeyRegistered_) {
+      const std::wstring text = L"The kill switch hotkey " + HotkeyText(settings_.killModifiers, settings_.killKey) +
+                                L" is used by another app. Use the tray menu instead.";
+      Notify(L"Vitrail", text.c_str());
+    }
+  }
+  if (settings_.safeMode != before.safeMode) {
+    Log(L"Safe mode turned %s in settings.ini.", settings_.safeMode ? L"on" : L"off");
+    if (!settings_.safeMode) ResetExplorerRestarts();
+    SetSafeMode(settings_.safeMode, SafeReason::Setting);
+  }
 }
 
 // The settings window is its own process (Vitrail.exe --settings), so its UI framework costs nothing
@@ -662,9 +670,14 @@ void App::CloseSettingsWindow() {
   if (HWND open = FindWindowW(kSettingsWindowClass, nullptr)) PostMessageW(open, WM_CLOSE, 0, 0);
 }
 
-void App::UpdateMonitor() {
+void App::UpdateWidgets(const GlassSettings& glass) {
+  UpdateMonitor(glass);
+  UpdateMedia(glass);
+  UpdateClipboard(glass);
+}
+
+void App::UpdateMonitor(const GlassSettings& glass) {
   const auto settings = monitor::MonitorSettings::Load();
-  const auto glass = GlassSettings::Load();
   if (!settings.enabled) {
     if (monitor_) Log(L"System monitor turned off in settings.ini.");
     monitor_.reset();
@@ -678,14 +691,14 @@ void App::UpdateMonitor() {
   PositionWidgets();
 }
 
-void App::UpdateMedia() {
+void App::UpdateMedia(const GlassSettings& glass) {
   const auto settings = media::MediaSettings::Load();
   if (!settings.enabled) {
     if (media_) Log(L"Media widget turned off in settings.ini.");
     media_.reset();
+    UpdateHoles();
     return;
   }
-  const auto glass = GlassSettings::Load();
   if (media_) {
     media_->ApplySettings(settings, glass);
     return;
@@ -700,15 +713,15 @@ void App::UpdateMedia() {
   PositionWidgets();
 }
 
-void App::UpdateClipboard() {
+void App::UpdateClipboard(const GlassSettings& glass) {
   const auto settings = clipboard::ClipboardSettings::Load();
   if (!settings.enabled) {
     if (clipboard_) Log(L"Clipboard history turned off in settings.ini.");
     clipboard_.reset();
   } else if (clipboard_) {
-    clipboard_->ApplySettings(settings, GlassSettings::Load());
+    clipboard_->ApplySettings(settings, glass);
   } else {
-    clipboard_ = std::make_unique<clipboard::ClipWidget>(settings, GlassSettings::Load(), *tracker_);
+    clipboard_ = std::make_unique<clipboard::ClipWidget>(settings, glass, *tracker_);
     if (!clipboard_->Ok()) clipboard_.reset();
   }
   PositionWidgets();

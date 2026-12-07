@@ -33,6 +33,13 @@ bool MediaPill::Create() {
 
 void MediaPill::SetState(const MediaState* state) {
   state_ = state;
+  Shown now;
+  if (state) {
+    now = {state->title.empty() ? state->appName : state->title, state->artist, state->cover, state->playing,
+           state->canPrevious, state->canPlayPause, state->canNext};
+  }
+  if (now == shown_) return;
+  shown_ = std::move(now);
   if (IsShown()) Invalidate();
 }
 

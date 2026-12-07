@@ -532,7 +532,12 @@ void GlassWindow::Draw() {
     dc->DrawRoundedRectangle(edge, brush.get(), stroke);
   }
 
-  DrawContent(dc.get(), w, h);
+  try {
+    DrawContent(dc.get(), w, h);
+  } catch (...) {
+    // EndDraw has to come all the same: without it no window could draw again.
+    Log(L"Drawing a glass window failed (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
+  }
   hr = interop->EndDraw();
   if (FAILED(hr)) {
     Composition::Get().RecoverFromDrawError(hr);

@@ -5,6 +5,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <utility>
 
 #include <winrt/Windows.Storage.Streams.h>
 
@@ -139,10 +140,14 @@ void MediaSessions::HandleMessage(WPARAM wp, LPARAM lp) {
 
 void MediaSessions::Unwatch() {
   if (!session_) return;
-  session_.MediaPropertiesChanged(propsToken_);
-  session_.PlaybackInfoChanged(playbackToken_);
-  session_.TimelinePropertiesChanged(timelineToken_);
-  session_ = nullptr;
+  const Session session = std::exchange(session_, nullptr);
+  try {
+    session.MediaPropertiesChanged(propsToken_);
+    session.PlaybackInfoChanged(playbackToken_);
+    session.TimelinePropertiesChanged(timelineToken_);
+  } catch (...) {
+    // The app or Windows' media service is gone, and the callbacks with it.
+  }
 }
 
 void MediaSessions::Watch(const Session& session) {
@@ -166,7 +171,10 @@ void MediaSessions::Watch(const Session& session) {
 
 void MediaSessions::Refresh(bool currentChanged) {
   if (!manager_) return;
-  if (currentChanged) overrideId_.clear();
+  if (currentChanged) {
+    override_ = nullptr;
+    overrideId_.clear();
+  }
   std::vector<Session> sessions;
   for (const auto& s : manager_.GetSessions()) sessions.push_back(s);
   const Session current = manager_.GetCurrentSession();
@@ -183,15 +191,27 @@ void MediaSessions::Refresh(bool currentChanged) {
                   wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
     } catch (...) {
     }
-    if (!overrideId_.empty() && e.appId == overrideId_) chosen = static_cast<int>(i);
     next.sessions.push_back(std::move(e));
   }
-  if (chosen < 0 && current) {
-    const std::wstring id{current.SourceAppUserModelId()};
-    for (size_t i = 0; i < next.sessions.size(); ++i) {
-      if (next.sessions[i].appId == id) chosen = static_cast<int>(i);
+  // An app can have several sessions, and Windows' current one is a different object from the one in the
+  // list, so only the app says which it is. Prefers one that plays, then the one shown already.
+  const auto find = [&](const std::wstring& appId) {
+    int best = -1, bestRank = -1;
+    for (size_t i = 0; i < sessions.size(); ++i) {
+      if (next.sessions[i].appId != appId) continue;
+      const int rank = (next.sessions[i].playing ? 2 : 0) + (session_ && session_ == sessions[i] ? 1 : 0);
+      if (rank < bestRank) continue;
+      best = static_cast<int>(i);
+      bestRank = rank;
     }
+    return best;
+  };
+  if (override_) {
+    const auto it = std::find(sessions.begin(), sessions.end(), override_);
+    if (it != sessions.end()) chosen = static_cast<int>(it - sessions.begin());
   }
+  if (chosen < 0 && !overrideId_.empty()) chosen = find(overrideId_);
+  if (chosen < 0 && current) chosen = find(std::wstring{current.SourceAppUserModelId()});
   if (chosen < 0) {  // no current one: a playing session, else the first
     for (size_t i = 0; i < next.sessions.size() && chosen < 0; ++i) {
       if (next.sessions[i].playing) chosen = static_cast<int>(i);
@@ -202,6 +222,7 @@ void MediaSessions::Refresh(bool currentChanged) {
     if (session_) Log(L"Media: no app is playing media now.");
     Unwatch();
     ++generation_;
+    listed_.clear();
     state_ = std::move(next);
     if (onChanged) onChanged();
     return;
@@ -245,6 +266,7 @@ void MediaSessions::Refresh(bool currentChanged) {
   next.updatedAt = GetTickCount64();
 
   state_ = std::move(next);
+  listed_ = std::move(sessions);
   if (propsDirty_->exchange(false)) RequestProperties(session);
   if (onChanged) onChanged();
 }
@@ -271,16 +293,26 @@ void MediaSessions::RequestProperties(const Session& session) {
   });
 }
 
+// The app may have gone a moment ago, and then these throw. The list is updated right after.
 void MediaSessions::Previous() {
-  if (session_) session_.TrySkipPreviousAsync();
+  try {
+    if (session_) session_.TrySkipPreviousAsync();
+  } catch (...) {
+  }
 }
 
 void MediaSessions::PlayPause() {
-  if (session_) session_.TryTogglePlayPauseAsync();
+  try {
+    if (session_) session_.TryTogglePlayPauseAsync();
+  } catch (...) {
+  }
 }
 
 void MediaSessions::Next() {
-  if (session_) session_.TrySkipNextAsync();
+  try {
+    if (session_) session_.TrySkipNextAsync();
+  } catch (...) {
+  }
 }
 
 void MediaSessions::Seek(double seconds) {
@@ -295,9 +327,14 @@ void MediaSessions::Seek(double seconds) {
 }
 
 void MediaSessions::Select(int index) {
-  if (index < 0 || index >= static_cast<int>(state_.sessions.size()) || index == state_.selected) return;
+  if (index < 0 || index >= static_cast<int>(listed_.size()) || index == state_.selected) return;
+  override_ = listed_[index];
   overrideId_ = state_.sessions[index].appId;
-  Refresh(false);
+  try {
+    Refresh(false);
+  } catch (...) {
+    Log(L"Media: switching to another app failed (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
+  }
 }
 
 // A readable name for an app: its Start menu name for packaged and registered apps, else the

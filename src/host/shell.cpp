@@ -4,8 +4,8 @@
 #include <shellapi.h>
 
 #include "../shared/log.h"
-#include "../shared/paths.h"
 #include "../shared/protocol.h"
+#include "embedded.h"
 
 namespace vitrail {
 namespace {
@@ -13,42 +13,6 @@ namespace {
 using InitializeXamlDiagnosticsExFn = HRESULT(WINAPI*)(LPCWSTR endPointName, DWORD pid,
                                                        LPCWSTR wszDllXamlDiagnostics, LPCWSTR wszTAPDllName,
                                                        CLSID tapClsid, LPCWSTR wszInitializationData);
-
-std::wstring ExeDir() {
-  wchar_t path[MAX_PATH] = {};
-  const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
-  std::wstring dir(path, n);
-  const size_t slash = dir.find_last_of(L'\\');
-  return slash == std::wstring::npos ? dir : dir.substr(0, slash);
-}
-
-// Copies VitrailTap.dll to a uniquely named file in %LOCALAPPDATA%\Vitrail\tap, so a DLL still loaded
-// in explorer never blocks a rebuild or an update. Old copies are deleted when no longer loaded.
-std::wstring PrepareTapDll() {
-  const std::wstring dir = DataFile(L"tap");
-  CreateDirectoryW(dir.c_str(), nullptr);
-
-  WIN32_FIND_DATAW fd;
-  HANDLE find = FindFirstFileW((dir + L"\\VitrailTap-*.dll").c_str(), &fd);
-  if (find != INVALID_HANDLE_VALUE) {
-    do {
-      DeleteFileW((dir + L"\\" + fd.cFileName).c_str());  // fails harmlessly while loaded
-    } while (FindNextFileW(find, &fd));
-    FindClose(find);
-  }
-
-  FILETIME now;
-  GetSystemTimeAsFileTime(&now);
-  wchar_t name[64];
-  swprintf_s(name, L"\\VitrailTap-%08lX%08lX.dll", now.dwHighDateTime, now.dwLowDateTime);
-  const std::wstring target = dir + name;
-  const std::wstring source = ExeDir() + L"\\VitrailTap.dll";
-  if (!CopyFileW(source.c_str(), target.c_str(), FALSE)) {
-    Log(L"[inject] Copying %s failed (%lu).", source.c_str(), GetLastError());
-    return {};
-  }
-  return target;
-}
 
 HWND FindTapWindow() { return FindWindowExW(HWND_MESSAGE, nullptr, kTapWindowClass, nullptr); }
 
@@ -58,7 +22,7 @@ int RunInjectHelper(DWORD hostPid) {
   // Asks XAML Diagnostics in explorer.exe to load VitrailTap.dll (the same mechanism Visual Studio's
   // Live Visual Tree uses). No code is forced into explorer and no admin rights are needed. The
   // connection endpoint lives in this helper, so it stays alive until the DLL has reported in.
-  const std::wstring dll = PrepareTapDll();
+  const std::wstring dll = ExtractDll(EmbeddedDll::Tap);
   if (dll.empty()) return static_cast<int>(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
 
   const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -209,8 +173,9 @@ void ShellStyler::Apply() {
   si.cb = sizeof(si);
   PROCESS_INFORMATION pi{};
   if (!CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-    Log(L"Starting the inject helper failed (%lu).", GetLastError());
-    PostMessageW(notify_, WM_VITRAIL_SHELL_DONE, static_cast<WPARAM>(HRESULT_FROM_WIN32(GetLastError())), 0);
+    const DWORD error = GetLastError();
+    Log(L"Starting the inject helper failed (%lu).", error);
+    PostMessageW(notify_, WM_VITRAIL_SHELL_DONE, static_cast<WPARAM>(HRESULT_FROM_WIN32(error)), 0);
     return;
   }
   CloseHandle(pi.hThread);
