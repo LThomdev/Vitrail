@@ -17,7 +17,8 @@ class MediaPill : public ui::GlassWindow {
 
   // Redraws with this state (owned by MediaSessions, which outlives the pill's use of it).
   void SetState(const MediaState* state);
-  // Width wanted for the current title, and the narrowest that still works, in DIPs, for a pill this tall.
+  // Width wanted, and the narrowest that still works, in DIPs, for a pill this tall. Neither depends on
+  // what is playing, so the buttons stay where they are from one song to the next.
   float PreferredWidth(float heightDip) const;
   float MinWidth(float heightDip) const;
 

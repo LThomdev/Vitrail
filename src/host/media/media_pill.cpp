@@ -15,7 +15,8 @@ constexpr float kPad = 6.0f;          // ends of the pill
 constexpr float kCoverInset = 6.0f;   // cover art to the pill's top and bottom
 constexpr float kGap = 8.0f;          // cover to text
 constexpr float kButton = 26.0f;      // each playback button
-constexpr float kTextMin = 48.0f, kTextMax = 160.0f;
+constexpr float kTextWidth = 160.0f;  // title and artist; longer ones are cut off
+constexpr float kTextMin = 48.0f;     // the same where the taskbar is short of space
 
 float CoverSize(float heightDip) { return std::max(16.0f, heightDip - 2 * kCoverInset); }
 
@@ -40,13 +41,7 @@ float MediaPill::MinWidth(float heightDip) const {
 }
 
 float MediaPill::PreferredWidth(float heightDip) const {
-  float text = kTextMin;
-  if (state_) {
-    const std::wstring& title = state_->title.empty() ? state_->appName : state_->title;
-    text = std::max(ui::MeasureText(title_.get(), title), ui::MeasureText(artist_.get(), state_->artist)) + 2;
-  }
-  text = std::clamp(text, kTextMin, kTextMax);
-  return std::ceil(kPad + CoverSize(heightDip) + kGap + text + 4 + 3 * kButton + kPad);
+  return std::ceil(kPad + CoverSize(heightDip) + kGap + kTextWidth + 4 + 3 * kButton + kPad);
 }
 
 bool MediaPill::Enabled(Part part) const {

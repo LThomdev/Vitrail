@@ -229,7 +229,8 @@ When an app plays media and tells Windows about it (Spotify, browsers, the Media
 others do), a glass pill appears on the taskbar with the cover, the title and artist, and previous,
 play/pause and next buttons. On a centred taskbar it sits in the free space just right of the
 Widgets (weather) button; with the app buttons on the left it sits left of the monitor pill. It
-disappears when no app has a media session left. A paused app keeps its pill.
+disappears when no app has a media session left. A paused app keeps its pill. The pill has the same
+width for every song, so its buttons stay in the same place; a long title is cut off.
 
 Click the pill (not its buttons) to open the panel:
 
