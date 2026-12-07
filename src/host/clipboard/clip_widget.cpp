@@ -14,7 +14,8 @@ constexpr UINT_PTR kReadTimer = 1, kSaveTimer = 2, kPasteTimer = 3;
 constexpr UINT kReadDelay = 150;  // ms: lets the app that copied finish, and skips the steps of a multi-part copy
 constexpr UINT kSaveDelay = 1000;
 constexpr int kHotkeyId = 1;
-constexpr float kGap = 12.0f;  // DIPs to the app buttons and the tray, as for the other pills
+constexpr float kGap = 12.0f;  // DIPs to the tray, as for the other pills
+constexpr float kGapToApps = 8.0f;
 constexpr float kGapToMonitor = 8.0f;
 constexpr float kLeftReserve = 160.0f;  // kept free for the Widgets button
 
@@ -215,7 +216,17 @@ void ClipWidget::OnCaptured() {
 }
 
 bool ClipWidget::PillRect(RECT& rect) const {
-  return ok_ && pill_.IsShown() && GetWindowRect(pill_.hwnd(), &rect);
+  if (!ok_ || !pill_.IsShown()) return false;
+  rect = pill_.Bounds();
+  return true;
+}
+
+int ClipWidget::SpaceNeeded() const {
+  const auto& t = tracker_.Layout();
+  if (!ok_ || !settings_.pill || !t.found) return 0;
+  const float scale = pill_.Scale();
+  const int inset = static_cast<int>(std::lround(pill_.Glass().inset * scale));
+  return (t.taskbar.bottom - t.taskbar.top) - 2 * inset + static_cast<int>(std::lround(kGapToMonitor * scale));
 }
 
 void ClipWidget::Position(const RECT* monitor) {
@@ -243,9 +254,9 @@ void ClipWidget::Position(const RECT* monitor) {
   const bool monitorRight = monitor && monitor->left >= appsRight;
   const int rightEnd = monitorRight ? monitor->left - px(kGapToMonitor)
                                     : (t.trayKnown ? t.tray.left - padding : t.taskbar.right) - px(kGap);
-  const int leftEnd = monitor && !monitorRight ? monitor->left - px(kGapToMonitor) : appsLeft - px(kGap);
+  const int leftEnd = monitor && !monitorRight ? monitor->left - px(kGapToMonitor) : appsLeft - px(kGapToApps);
   int x = 0;
-  if (t.trayKnown && (!t.centered || rightEnd - size >= appsRight + px(kGap))) {
+  if (t.trayKnown && (!t.centered || rightEnd - size >= appsRight + px(kGapToApps))) {
     x = rightEnd - size;
   } else if (t.centered && t.startKnown && leftEnd - size >= t.taskbar.left + px(kLeftReserve)) {
     x = leftEnd - size;
@@ -256,7 +267,7 @@ void ClipWidget::Position(const RECT* monitor) {
     return;
   }
   loggedNoRoom_ = false;
-  pill_.SetBounds(x, t.taskbar.top + inset, size, size);
+  pill_.SetBounds(x, t.taskbar.top + inset, size, size, true);
   placed_ = true;
   if (!show) {
     pill_.Show(false);
@@ -291,11 +302,11 @@ void ClipWidget::TogglePanel() {
   const int height = std::min(static_cast<int>(std::ceil(panel_.DesiredHeight() * scale)),
                               bottom - static_cast<int>(screen.top) - gap);
   // Over the pill; where it was last if it is hidden, and at the right if it was never shown.
-  RECT pill{};
-  GetWindowRect(pill_.hwnd(), &pill);
+  const RECT pill = pill_.Bounds();
   const int centre = pill.right - pill.left > 1 ? (pill.left + pill.right) / 2 : static_cast<int>(screen.right);
   const int x = std::clamp(centre - width / 2, static_cast<int>(screen.left) + gap,
                            static_cast<int>(screen.right) - gap - width);
+  panel_.SetOrigin(centre);
   panel_.Open(x, bottom - height, width, height);
 }
 

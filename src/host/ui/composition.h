@@ -22,6 +22,10 @@ class Composition {
   // and returns true if the caller should redraw.
   bool RecoverFromDrawError(HRESULT hr);
 
+  // Gives back the memory Direct2D and the graphics driver keep from earlier drawing. They get it again
+  // when needed, so this is for when something large has just gone (a panel closed).
+  void Trim();
+
   // Called after the rendering device was replaced, so every window can redraw its content.
   int OnDeviceReplaced(std::function<void()> handler) {
     replacedHandlers_.push_back({++lastToken_, std::move(handler)});
@@ -38,6 +42,8 @@ class Composition {
   winrt::Windows::System::DispatcherQueueController queue_{nullptr};
   wuc::Compositor compositor_{nullptr};
   wuc::CompositionGraphicsDevice graphics_{nullptr};
+  winrt::com_ptr<ID3D11Device> d3d_;
+  winrt::com_ptr<ID2D1Device> d2d_;
   winrt::com_ptr<ID2D1Factory1> d2dFactory_;
   winrt::com_ptr<IDWriteFactory> dwrite_;
   std::vector<std::pair<int, std::function<void()>>> replacedHandlers_;

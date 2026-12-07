@@ -143,7 +143,7 @@ void MediaWidget::Position(const RECT* neighbor) {
   }
   loggedNoRoom_ = false;
   const int x = (t.centered && t.startKnown) ? left : right - width;
-  pill_.SetBounds(x, y, width, height);
+  pill_.SetBounds(x, y, width, height, true);
   const bool wasShown = pill_.IsShown();
   pill_.Show(true);
   if (!wasShown) pill_.Invalidate();
@@ -167,8 +167,7 @@ void MediaWidget::PlacePanel() {
   const float scale = panel_.Scale();
   const int width = static_cast<int>(std::ceil(MediaPanel::kWidth * scale));
   const int height = static_cast<int>(std::ceil(panel_.DesiredHeight() * scale));
-  RECT pill{};
-  GetWindowRect(pill_.hwnd(), &pill);
+  const RECT pill = pill_.Bounds();
   const int gap = static_cast<int>(8 * scale);
   const int x = std::clamp(static_cast<int>(pill.left), static_cast<int>(t.monitor.left + gap),
                            static_cast<int>(t.monitor.right - gap - width));
@@ -177,6 +176,7 @@ void MediaWidget::PlacePanel() {
   if (panel_.IsShown()) {
     panel_.SetBounds(x, y, width, height);
   } else {
+    panel_.SetOrigin((pill.left + pill.right) / 2);
     panel_.Open(x, y, width, height);
   }
 }

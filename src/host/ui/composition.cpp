@@ -1,6 +1,7 @@
 #include "composition.h"
 
 #include <DispatcherQueue.h>
+#include <dxgi1_3.h>
 
 #include "../../shared/log.h"
 
@@ -45,7 +46,18 @@ winrt::com_ptr<ID2D1Device> Composition::CreateRenderingDevice() {
   }
   winrt::com_ptr<ID2D1Device> d2d;
   winrt::check_hresult(d2dFactory_->CreateDevice(d3d.as<IDXGIDevice>().get(), d2d.put()));
+  d3d_ = d3d;
+  d2d_ = d2d;
   return d2d;
+}
+
+void Composition::Trim() {
+  if (!d3d_ || !d2d_) return;
+  d2d_->ClearResources();
+  winrt::com_ptr<ID3D11DeviceContext> context;
+  d3d_->GetImmediateContext(context.put());
+  context->Flush();  // Direct3D frees released objects only now
+  if (const auto dxgi = d3d_.try_as<IDXGIDevice3>()) dxgi->Trim();
 }
 
 bool Composition::RecoverFromDrawError(HRESULT hr) {

@@ -32,4 +32,11 @@ inline std::wstring FormatBytes(double bytes) {
 
 inline std::wstring FormatRate(double bytesPerSecond) { return FormatBytes(bytesPerSecond) + L"/s"; }
 
+// "340K", "1.2M": for where FormatRate doesn't fit.
+inline std::wstring FormatRateShort(double bytesPerSecond) {
+  std::wstring text = FormatBytes(bytesPerSecond);  // "1.2 MB"
+  const size_t space = text.find(L' ');
+  return text.substr(0, space) + text[space + 1];
+}
+
 }  // namespace vitrail::monitor

@@ -21,6 +21,7 @@ Add-Type -Namespace M2 -Name U -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string n);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, IntPtr e);
 [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
@@ -32,7 +33,22 @@ public struct RECT { public int L, T, R, B; }
 function Get-Pill { [M2.U]::FindWindow('Vitrail.Glass', 'Vitrail system monitor') }
 function Get-Panel { [M2.U]::FindWindow('Vitrail.Glass', 'Vitrail system monitor details') }
 function Test-Shown($h) { $h -ne [IntPtr]::Zero -and [M2.U]::IsWindowVisible($h) }
-function Get-Rect($h) { $r = New-Object M2.U+RECT; [void][M2.U]::GetWindowRect($h, [ref]$r); $r }
+# The visible part of a window: the monitor pill's window is always as wide as the unfolded pill.
+function Get-Rect($h) {
+    $r = New-Object M2.U+RECT; [void][M2.U]::GetWindowRect($h, [ref]$r)
+    $g = New-Object M2.U+RECT
+    if ([M2.U]::GetWindowRgnBox($h, [ref]$g) -gt 1) { $left = $r.L; $r.L = $left + $g.L; $r.R = $left + $g.R }
+    $r
+}
+function Get-ClipPill { [M2.U]::FindWindow('Vitrail.Glass', 'Vitrail clipboard') }
+function Click-Arrow {
+    Show-Taskbar
+    $r = Get-Rect (Get-Pill)
+    Move-Mouse ($r.L + 12) ([int](($r.T + $r.B) / 2))
+    [Threading.Thread]::Sleep(250)
+    [M2.U]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    [M2.U]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+}
 function Move-Mouse($x, $y) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y) }
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 function Show-Taskbar { Move-Mouse ([int]($screen.Width * 0.3)) ($screen.Bottom - 1); [Threading.Thread]::Sleep(900) }
@@ -113,7 +129,25 @@ try {
     Click-Pill
     Check 'Clicking the pill again closes the panel' (Wait-Until { -not (Test-Shown (Get-Panel)) } 3000)
 
-    # 3. Live settings.
+    # 3. Folding: the clipboard button stays right beside the pill, and shown all the way.
+    if (Test-Shown (Get-ClipPill)) {
+        foreach ($step in 1, 2) {
+            $before = Get-Rect (Get-Pill)
+            Click-Arrow
+            $hidden = 0
+            for ($i = 0; $i -lt 40; $i++) {
+                if (-not (Test-Shown (Get-ClipPill))) { $hidden++ }
+                [Threading.Thread]::Sleep(15)
+            }
+            $p = Get-Rect (Get-Pill); $c = Get-Rect (Get-ClipPill)
+            $what = if ($p.R - $p.L -gt $before.R - $before.L) { 'Unfolding' } else { 'Folding' }
+            Check "$what keeps the clipboard button beside the pill" ($hidden -eq 0 -and $p.R -eq $before.R -and $p.R - $p.L -ne $before.R - $before.L -and $c.R -lt $p.L -and $p.L - $c.R -le 16 -and (Test-Placed)) "clipboard $($c.L)-$($c.R), $(Get-PlacementText)"
+        }
+    } else {
+        Check 'Folding with the clipboard button' 'SKIP' 'the button is not shown'
+    }
+
+    # 4. Live settings.
     foreach ($pos in 'left', 'right') {
         Set-Monitor 'Position' $pos
         [Threading.Thread]::Sleep(1500)
@@ -129,7 +163,7 @@ try {
     Show-Taskbar
     Check 'Enabled=1 brings it back' (Wait-Until { Test-Shown (Get-Pill) } 5000)
 
-    # 4. Auto-hide: the pill follows the taskbar (only if auto-hide is already on; not changed here).
+    # 5. Auto-hide: the pill follows the taskbar (only if auto-hide is already on; not changed here).
     if (Get-AutoHide) {
         Move-Mouse ([int]($screen.Width / 2)) ([int]($screen.Height / 3))
         Check 'Pill hides with the auto-hidden taskbar' (Wait-Until { -not (Test-Shown (Get-Pill)) } 4000)
@@ -139,7 +173,7 @@ try {
         Check 'Auto-hide following' 'SKIP' 'taskbar auto-hide is off'
     }
 
-    # 5. Full screen: a borderless window covering the monitor hides the pill.
+    # 6. Full screen: a borderless window covering the monitor hides the pill.
     $fs = Join-Path $env:TEMP 'vitrail-fullscreen.ps1'
     Set-Content $fs -Encoding utf8 -Value @'
 Add-Type -AssemblyName System.Windows.Forms
@@ -155,7 +189,7 @@ $f.Add_Shown({ $f.Activate() })
     Show-Taskbar
     Check 'Pill returns after the full-screen app closes' (Wait-Until { Test-Shown (Get-Pill) } 6000)
 
-    # 6. Safe mode: the shell is restored but the monitor keeps running.
+    # 7. Safe mode: the shell is restored but the monitor keeps running.
     $t = Get-Date
     Send-Vitrail '--shell-off'
     [Threading.Thread]::Sleep(1500)
@@ -164,7 +198,7 @@ $f.Add_Shown({ $f.Activate() })
     Send-Vitrail '--shell-on'
     [Threading.Thread]::Sleep(1500)
 
-    # 7. Explorer restart: the tracker reattaches and the pill returns.
+    # 8. Explorer restart: the tracker reattaches and the pill returns.
     $old = (Get-ShellExplorer).Id
     $t = Get-Date
     Send-Vitrail '--restart-explorer'

@@ -18,6 +18,7 @@ constexpr float kArrowX = 12.0f;     // its center
 constexpr float kArrowHalfWidth = 2.5f, kArrowHalfHeight = 4.5f;
 constexpr float kLabelGap = 5.0f;    // label to value
 constexpr float kColumnGap = 12.0f;  // between the three columns
+constexpr float kColumnGapCompact = 8.0f, kPaddingCompact = 9.0f;
 constexpr float kRowHeight = 14.0f;
 
 const wchar_t* const kLabels[4] = {L"CPU", L"RAM", L"GPU", L"Disk"};
@@ -39,29 +40,22 @@ void MonitorPill::MeasureLayout() {
   valueWidth_ = ui::MeasureText(font_.get(), L"100%");
   arrowWidth_ = std::max(ui::MeasureText(font_.get(), kDown), ui::MeasureText(font_.get(), kUp));
   rateWidth_ = ui::MeasureText(font_.get(), L"999 MB/s");
+  shortRateWidth_ = std::max(ui::MeasureText(font_.get(), L"999M"), ui::MeasureText(font_.get(), L"999K"));
+}
+
+float MonitorPill::ColumnGap() const { return view_ == View::Compact ? kColumnGapCompact : kColumnGap; }
+
+float MonitorPill::WidthFor(View view) const {
   const float column = labelWidth_ + kLabelGap + valueWidth_;
-  width_ = std::ceil(kArrowZone + column + kColumnGap + column + kColumnGap + arrowWidth_ + kLabelGap + rateWidth_ +
-                     kPadding);
-  foldedWidth_ = std::ceil(kArrowZone + column + kPadding);
+  float width = kArrowZone + column + (view == View::Compact ? kPaddingCompact : kPadding);
+  const float gap = view == View::Compact ? kColumnGapCompact : kColumnGap;
+  if (view != View::Folded) width += gap + column;
+  if (view == View::Full) width += gap + arrowWidth_ + kLabelGap + rateWidth_;
+  if (view == View::Compact) width += gap + arrowWidth_ + kLabelGap + shortRateWidth_;
+  return std::ceil(width);
 }
 
-void MonitorPill::SetFolded(bool folded) {
-  if (folded == folded_) return;
-  folded_ = folded;
-  if (IsShown()) Invalidate();  // the owner resizes the window to PreferredWidth()
-}
-
-// Where the content starts: the window may be wider than the content needs.
-static float ContentLeft(HWND hwnd, float scale, float contentWidth) {
-  RECT r{};
-  GetClientRect(hwnd, &r);
-  return std::max(0.0f, ((r.right - r.left) / scale - contentWidth) / 2.0f);
-}
-
-bool MonitorPill::OnArrow(LPARAM lp) const {
-  const float x = GET_X_LPARAM(lp) / Scale() - ContentLeft(hwnd(), Scale(), PreferredWidth());
-  return x < kArrowZone;
-}
+bool MonitorPill::OnArrow(LPARAM lp) const { return (GET_X_LPARAM(lp) - ContentLeft()) / Scale() < kArrowZone; }
 
 void MonitorPill::SetArrowHover(bool on) {
   if (on == arrowHover_) return;
@@ -70,8 +64,10 @@ void MonitorPill::SetArrowHover(bool on) {
 }
 
 void MonitorPill::SetSample(const Sample& s) {
-  const std::wstring next[6] = {FormatPercent(s.cpu),       FormatPercent(s.ram),   FormatPercent(s.gpu),
-                                FormatPercent(s.disk),      FormatRate(s.netDown), FormatRate(s.netUp)};
+  const std::wstring next[8] = {FormatPercent(s.cpu),       FormatPercent(s.ram),
+                                FormatPercent(s.gpu),       FormatPercent(s.disk),
+                                FormatRate(s.netDown),      FormatRate(s.netUp),
+                                FormatRateShort(s.netDown), FormatRateShort(s.netUp)};
   if (std::equal(std::begin(next), std::end(next), std::begin(values_))) return;
   std::copy(std::begin(next), std::end(next), std::begin(values_));
   if (IsShown()) Invalidate();
@@ -83,7 +79,7 @@ void MonitorPill::DrawContent(ID2D1DeviceContext* dc, float widthDip, float heig
   dc->CreateSolidColorBrush(TextSecondary(), secondary.put());
 
   // Center the content in case the window is wider than needed.
-  const float start = std::max(0.0f, (widthDip - PreferredWidth()) / 2.0f);
+  const float start = std::max(0.0f, (widthDip - WidthFor(view_)) / 2.0f);
 
   // The fold arrow: › folds toward the tray, ‹ unfolds.
   {
@@ -94,7 +90,7 @@ void MonitorPill::DrawContent(ID2D1DeviceContext* dc, float widthDip, float heig
     winrt::com_ptr<ID2D1GeometrySink> sink;
     path->Open(sink.put());
     const float cx = start + kArrowX, cy = std::round(heightDip / 2.0f);
-    const float tip = folded_ ? -kArrowHalfWidth : kArrowHalfWidth;
+    const float tip = Folded() ? -kArrowHalfWidth : kArrowHalfWidth;
     sink->BeginFigure({cx - tip, cy - kArrowHalfHeight}, D2D1_FIGURE_BEGIN_HOLLOW);
     sink->AddLine({cx + tip, cy});
     sink->AddLine({cx - tip, cy + kArrowHalfHeight});
@@ -113,7 +109,7 @@ void MonitorPill::DrawContent(ID2D1DeviceContext* dc, float widthDip, float heig
   for (int row = 0; row < 2; ++row) {
     const float y = top + row * kRowHeight;
     float x = left;
-    if (folded_) {
+    if (Folded()) {
       ui::DrawTextIn(dc, font_.get(), kLabels[row], x, y, labelWidth_ + 2, kRowHeight, secondary.get());
       ui::DrawTextIn(dc, font_.get(), values_[row], x + labelWidth_ + kLabelGap, y, valueWidth_, kRowHeight,
                      primary.get(), ui::Align::Right);
@@ -124,11 +120,12 @@ void MonitorPill::DrawContent(ID2D1DeviceContext* dc, float widthDip, float heig
       ui::DrawTextIn(dc, font_.get(), kLabels[metric], x, y, labelWidth_ + 2, kRowHeight, secondary.get());
       ui::DrawTextIn(dc, font_.get(), values_[metric], x + labelWidth_ + kLabelGap, y, valueWidth_, kRowHeight,
                      primary.get(), ui::Align::Right);
-      x += column + kColumnGap;
+      x += column + ColumnGap();
     }
+    if (view_ == View::NoNetwork) continue;
     ui::DrawTextIn(dc, font_.get(), row == 0 ? kDown : kUp, x, y, arrowWidth_ + 2, kRowHeight, secondary.get());
-    ui::DrawTextIn(dc, font_.get(), values_[4 + row], x + arrowWidth_ + kLabelGap, y, rateWidth_, kRowHeight,
-                   primary.get(), ui::Align::Right);
+    ui::DrawTextIn(dc, font_.get(), values_[(view_ == View::Compact ? 6 : 4) + row], x + arrowWidth_ + kLabelGap, y,
+                   RateWidth(), kRowHeight, primary.get(), ui::Align::Right);
   }
 }
 
@@ -159,10 +156,7 @@ LRESULT MonitorPill::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
         pressed_ = false;
         SetHighlight(hover_ ? 1.0f : 0.0f);
         if (pressedArrow_) {
-          if (OnArrow(lp)) {
-            SetFolded(!folded_);
-            if (onFold) onFold(folded_);
-          }
+          if (OnArrow(lp) && onFold) onFold(!Folded());
         } else if (onClick) {
           onClick();
         }

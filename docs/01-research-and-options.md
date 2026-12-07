@@ -343,6 +343,23 @@ process list is only queried while its panel is open.
   because the host backdrop is gone and only the light tint was left. Panels now draw a solid
   background in that case, like Windows' flyouts; pills stay see-through to match the taskbar.
 
+## 4e2. Findings for the widget motion and energy saver (2026-12-07, build 26300)
+
+- **Energy saver that starts by itself** (battery at 23 to 24%): `GUID_ENERGY_SAVER_STATUS` said 1 while
+  `SYSTEM_POWER_STATUS.SystemStatusFlag`, `GUID_POWER_SAVING_STATUS` and `PowerManager.EnergySaverStatus`
+  all still said off. DWM already drew host backdrops black, so Vitrail's windows came out near black
+  next to the taskbar. Vitrail now goes by the first one too.
+- **What the taskbar does then:** its acrylic brush falls back to #1C1C1C (measured: 25,25,27 with the
+  default tint on top). The light value, #EEEEEE, is from Windows' theme resources and not measured.
+- **Resizing a composition window can drop its content for one frame** (2 in about 25 unfolds, seen with
+  desktop duplication). The monitor pill's window is therefore always as wide as the unfolded pill, and
+  a window region leaves only the visible part. After that: 0 in 48 unfolds.
+- **Redraws without a limit cost memory:** thousands of hover redraws in a burst took the private working
+  set past 200 MB, and most of it stayed. Redraws are now at least 16 ms apart.
+- **The taskbar in front of the pills:** while the taskbar itself has the focus, Windows puts it in a
+  higher window band (`GetWindowBand` 6) that normal topmost windows can't reach. The pills stay visible
+  through it, but clicks go to the taskbar until another window gets the focus. Not solved.
+
 ## 4f. Findings during milestone 5 (Start and Quick Settings, build 26300)
 
 - **Processes:** Start is `StartMenuExperienceHost.exe` (packaged, not sandboxed, medium integrity;

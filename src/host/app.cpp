@@ -655,7 +655,8 @@ void App::UpdateMonitor() {
     monitor_->ApplySettings(settings, glass);
   } else {
     monitor_ = std::make_unique<monitor::MonitorWidget>(settings, glass, *tracker_);
-    if (!monitor_->Ok()) monitor_.reset();
+    if (monitor_->Ok()) monitor_->onLayout = [this] { PositionWidgets(); };
+    else monitor_.reset();
   }
   PositionWidgets();
 }
@@ -695,10 +696,10 @@ void App::UpdateClipboard() {
   PositionWidgets();
 }
 
-// The monitor pill first, then the clipboard pill on its left. The media pill keeps clear of both: it
+// The monitor pill first, leaving room for the clipboard pill on its left. The media pill keeps clear of both: it
 // only ever sits further left, so the leftmost of the two is enough.
 void App::PositionWidgets() {
-  if (monitor_) monitor_->Position();
+  if (monitor_) monitor_->Position(clipboard_ ? clipboard_->SpaceNeeded() : 0);
   RECT monitorPill{}, clipPill{};
   const bool monitorShown = monitor_ && monitor_->PillRect(monitorPill);
   if (clipboard_) clipboard_->Position(monitorShown ? &monitorPill : nullptr);

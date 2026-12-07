@@ -177,3 +177,14 @@ Explorer and dwm deltas compare with a baseline taken while Vitrail was not runn
   - Other programs' copies: with Vitrail running, 120 plain copies 151 and 230 ms apart never found the
     clipboard busy. At 20 ms apart it was busy 8 times of 60 (5 without Vitrail), held by Explorer and
     Parsec each time.
+- **Widget motion, measured 2026-12-07 14:4x to 15:1x** (on battery, energy saver on). Private working
+  set of Vitrail.exe.
+  - Started: 29.7 MB, as before. After one unfold and fold 30.6 MB, monitor panel open 32.4 MB, closed
+    32.4 MB, clipboard panel open and closed 32.9 MB.
+  - Opening and closing the monitor panel 360 times: 37.1 MB. The version before the animations went to
+    40.5 MB in 200 times, so this is the drawing, not the motion.
+  - 8,000 hover events on the pill in bursts: 33.0 MB (101 MB before redraws were limited to one per
+    16 ms). 2,000 more on the panel: 35.2 MB (261 MB before).
+  - Idle CPU over 40 s: 0.033%. The animations leave no timer behind.
+  - Budget: Vitrail about 33 MB, plus about 25 MB in Explorer and 2.5 MB in Start and Quick Settings from
+    earlier rows (not measured again, nor was dwm): about 61 MB of 80 MB, PASS.

@@ -174,7 +174,9 @@ closes the panel.
 - **Right-click** the pill to open Task Manager. Windows runs Task Manager elevated on an
   administrator account, so it may not respond to tools that send it input.
 - **Fold:** the arrow at the pill's left end folds it down to CPU and memory (‹) and back (›). It is
-  remembered as `[Monitor] Folded`, also in the settings window.
+  remembered as `[Monitor] Folded`, also in the settings window. The clipboard button stays beside it.
+  Where both don't fit, the unfolded pill first gets narrower (short rates such as `1.2M`), then leaves
+  out the network speeds. They are still in the panel.
 - The pill is one of Vitrail's own windows, placed over the taskbar. It doesn't change the taskbar,
   so it also runs in safe mode. It hides when the taskbar auto-hides, when a full-screen app is in
   front, or when there is no room.
@@ -183,10 +185,12 @@ closes the panel.
   `Folded` (1 or 0). The pill uses the `[Glass]` settings too.
 - **Battery saver and transparency effects.** While battery saver is on, or transparency effects are
   off in Windows' settings, Windows gives no blurred backdrop to normal windows (it comes out black)
-  and the taskbar's own glass loses its blur. The pills then drop their blur too and show just the
-  tint, so they still match the taskbar pills. The panels (monitor and media) get a solid dark or
-  light background instead, as Windows' own flyouts do, so their text stays readable over busy
-  windows. The blur comes back by itself when battery saver turns off.
+  and the taskbar's own glass turns into a plain dark or light colour. Vitrail's pills and panels then
+  use the same plain colour under the tint, so everything still matches. The blur comes back by itself
+  when battery saver turns off.
+- **Motion.** Panels grow out of their pill and fade when they close, and the pills slide and fade.
+  Windows' compositor runs the animations without extra images or redraws. With Windows' "Animation
+  effects" setting off, everything opens and closes at once.
 - How the values are read, with no admin rights and no performance counters:
   - CPU: `GetSystemTimes`. This matches Task Manager's "% Processor Time" in Performance Monitor,
     not its "Utility" number, which also counts turbo frequency and can read higher.

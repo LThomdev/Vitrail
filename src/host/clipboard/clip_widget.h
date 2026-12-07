@@ -25,6 +25,8 @@ class ClipWidget {
   void ApplySettings(const ClipboardSettings& settings, const GlassSettings& glass);
   // Places the pill beside the system monitor pill (`monitor`, null if that isn't shown).
   void Position(const RECT* monitor);
+  // Pixels the pill needs beside the monitor pill, with the gap between them. 0 if it is turned off.
+  int SpaceNeeded() const;
   // The pill's screen rectangle, if it is shown.
   bool PillRect(RECT& rect) const;
   // Deletes the whole history, pinned items too.

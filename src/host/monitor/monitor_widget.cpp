@@ -12,7 +12,7 @@ namespace {
 
 constexpr UINT WM_MONITOR_SAMPLE = WM_APP + 50;
 constexpr float kGapToTray = 12.0f;  // DIPs between the pill and the tray area
-constexpr float kGapToApps = 12.0f;  // DIPs between the pill and the app buttons
+constexpr float kGapToApps = 8.0f;   // least DIPs between the app buttons and the pills
 constexpr float kLeftReserve = 160.0f;  // DIPs at the left end kept free for the widgets button
 
 void OpenTaskManager() {
@@ -36,13 +36,12 @@ MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSetting
     if (!pill_.Create() || !panel_.Create()) return;
     pill_.SetGlass(glass);
     panel_.SetGlass(glass);
-    pill_.SetFolded(settings.folded);
     pill_.onClick = [this] { TogglePanel(); };
     pill_.onRightClick = [] { OpenTaskManager(); };
     pill_.onFold = [this](bool folded) {
       settings_.folded = folded;
       MonitorSettings::SaveFolded(folded);
-      Position();
+      if (onLayout) onLayout();
     };
     pill_.onOtherMessage = [this](UINT msg, WPARAM, LPARAM) {
       if (msg == WM_MONITOR_SAMPLE) OnSample();
@@ -51,7 +50,6 @@ MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSetting
     sampler_ = std::make_unique<Sampler>(pill_.hwnd(), WM_MONITOR_SAMPLE);
     tracker_ = &tracker;
     ok_ = true;
-    Position();
     Log(L"System monitor started.");
   } catch (...) {
     Log(L"The system monitor could not start (0x%08X).", static_cast<unsigned>(winrt::to_hresult()));
@@ -61,16 +59,16 @@ MonitorWidget::MonitorWidget(const MonitorSettings& settings, const GlassSetting
 MonitorWidget::~MonitorWidget() { sampler_.reset(); }
 
 bool MonitorWidget::PillRect(RECT& rect) const {
-  return ok_ && pill_.IsShown() && GetWindowRect(pill_.hwnd(), &rect);
+  if (!ok_ || !pill_.IsShown()) return false;
+  rect = pill_.Bounds();
+  return true;
 }
 
 void MonitorWidget::ApplySettings(const MonitorSettings& settings, const GlassSettings& glass) {
   settings_ = settings;
-  pill_.SetFolded(settings.folded);
   pill_.SetGlass(glass);
   panel_.SetGlass(glass);
-  loggedNoRoom_ = false;
-  Position();
+  loggedNoRoom_ = false;  // the caller places the pill
 }
 
 void MonitorWidget::OnSample() {
@@ -80,7 +78,7 @@ void MonitorWidget::OnSample() {
   if (panel_.IsShown()) panel_.SetHistory(sampler_->Snapshot());
 }
 
-void MonitorWidget::Position() {
+void MonitorWidget::Position(int reserve) {
   if (!tracker_) return;
   const auto& t = tracker_->Layout();
   if (!t.found || t.hidden || t.fullscreen) {
@@ -90,13 +88,12 @@ void MonitorWidget::Position() {
   const float scale = pill_.Scale();
   const int inset = static_cast<int>(std::lround(pill_.Glass().inset * scale));
   const int height = (t.taskbar.bottom - t.taskbar.top) - 2 * inset;
-  const int width = static_cast<int>(std::ceil(pill_.PreferredWidth() * scale));
   const int y = t.taskbar.top + inset;
   const int padding = static_cast<int>(std::lround(pill_.Glass().padding * scale));
 
   // Right slot: just left of the tray. Left slot: just left of the app buttons (centered taskbar only).
   const int trayLeft = t.trayKnown ? t.tray.left - padding : t.taskbar.right;
-  const int rightX = trayLeft - static_cast<int>(kGapToTray * scale) - width;
+  const int rightEnd = trayLeft - static_cast<int>(kGapToTray * scale);
   int appsLeft = t.taskbar.left, appsRight = t.taskbar.left;
   if (t.startKnown && t.centered) {
     // The app buttons are centered, so their right edge mirrors the Start button's left edge.
@@ -105,24 +102,34 @@ void MonitorWidget::Position() {
     appsRight = 2 * center - t.start.left + padding;
   }
   const int gapToApps = static_cast<int>(kGapToApps * scale);
-  // Without the tray's position (Explorer still starting), the right slot could cover the tray.
-  const bool rightFits = t.trayKnown && (!t.centered || rightX >= appsRight + gapToApps);
-  const int leftX = appsLeft - gapToApps - width;
-  const bool leftFits = t.centered && leftX >= t.taskbar.left + static_cast<int>(kLeftReserve * scale);
+  const int leftEnd = appsLeft - gapToApps;
+  const int leftLimit = t.taskbar.left + static_cast<int>(kLeftReserve * scale);
 
-  int x = 0;
+  using View = MonitorPill::View;
+  using Side = MonitorSettings::Position;
+  int x = 0, width = 0;
+  View view = View::Folded;
+  // The widest view that fits in a slot with `keep` pixels free beside it.
+  const auto fit = [&](Side side, int keep) {
+    // Without the tray's position (Explorer still starting), the right slot could cover the tray.
+    if (side == Side::Right ? !t.trayKnown : !t.centered) return false;
+    const int end = side == Side::Right ? rightEnd : leftEnd;
+    const int limit = side == Side::Left ? leftLimit : t.centered ? appsRight + gapToApps : t.taskbar.left;
+    for (View v : {View::Full, View::Compact, View::NoNetwork, View::Folded}) {
+      if ((v == View::Folded) != settings_.folded) continue;
+      width = static_cast<int>(std::ceil(pill_.WidthFor(v) * scale));
+      if (end - width - keep < limit) continue;
+      x = end - width;
+      view = v;
+      return true;
+    }
+    return false;
+  };
   bool place = false;
-  switch (settings_.position) {
-    case MonitorSettings::Position::Auto:
-      if (rightFits) x = rightX, place = true;
-      else if (leftFits) x = leftX, place = true;
-      break;
-    case MonitorSettings::Position::Right:
-      x = rightX, place = rightFits;
-      break;
-    case MonitorSettings::Position::Left:
-      x = leftX, place = leftFits;
-      break;
+  for (int keep : {reserve, 0}) {
+    if (place) break;
+    if (settings_.position != Side::Left) place = fit(Side::Right, keep);
+    if (!place && settings_.position != Side::Right) place = fit(Side::Left, keep);
   }
   if (!place || !settings_.enabled) {
     if (!place && !loggedNoRoom_) {
@@ -133,7 +140,8 @@ void MonitorWidget::Position() {
     return;
   }
   loggedNoRoom_ = false;
-  pill_.SetBounds(x, y, width, height);
+  pill_.SetView(view);
+  pill_.SetBounds(x, y, width, height, true);
   const bool wasShown = pill_.IsShown();
   pill_.Show(true);
   if (!wasShown) pill_.Invalidate();
@@ -152,14 +160,14 @@ void MonitorWidget::TogglePanel() {
   const float scale = panel_.Scale();
   const int width = static_cast<int>(std::ceil(MonitorPanel::kWidth * scale));
   const int height = static_cast<int>(std::ceil(MonitorPanel::Height() * scale));
-  RECT pill{};
-  GetWindowRect(pill_.hwnd(), &pill);
+  const RECT pill = pill_.Bounds();
   const int gap = static_cast<int>(8 * scale);
   int x = (pill.left + pill.right) / 2 - width / 2;
   x = std::clamp(static_cast<int>(x), static_cast<int>(t.monitor.left + gap), static_cast<int>(t.monitor.right - gap - width));
   // Sit above where the taskbar is when shown, even if auto-hide slides it away meanwhile.
   const int taskbarHeight = t.taskbar.bottom - t.taskbar.top;
   const int y = t.monitor.bottom - taskbarHeight - gap - height;
+  panel_.SetOrigin((pill.left + pill.right) / 2);
   panel_.Open(x, y, width, height, sampler_->Snapshot());
 }
 
